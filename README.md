@@ -42,6 +42,8 @@ npm test
 
 ## النشر (مجاني)
 
+تفاصيل خطوة بخطوة في [DEPLOY.md](DEPLOY.md).
+
 1. اعمل مشروع Postgres مجاني على Supabase، وهات الـ connection string.
 2. ارفع المشروع على Vercel.
 3. في Environment Variables على Vercel:
