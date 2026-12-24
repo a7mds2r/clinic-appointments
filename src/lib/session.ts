@@ -2,37 +2,32 @@ import crypto from 'node:crypto';
 
 export const SESSION_COOKIE = 'clinic_session';
 
-export function staffPassword(): string {
-  return process.env.STAFF_PASSWORD || 'clinic1234';
-}
-
 function secret(): string {
-  return process.env.SESSION_SECRET || `clinic:${staffPassword()}`;
+  return process.env.SESSION_SECRET || 'dev-session-secret-change-me';
 }
 
 function sign(value: string): string {
   return crypto.createHmac('sha256', secret()).update(value).digest('base64url');
 }
 
-export function checkPassword(input: string): boolean {
-  const given = Buffer.from(String(input ?? ''));
-  const expected = Buffer.from(staffPassword());
-  if (given.length !== expected.length) return false;
-  return crypto.timingSafeEqual(given, expected);
-}
-
-export function makeSession(hours = 12): string {
+export function makeSession(staffId: number, hours = 12): string {
   const expires = Date.now() + hours * 3600_000;
-  return `${expires}.${sign(String(expires))}`;
+  const payload = `${expires}.${staffId}`;
+  return `${payload}.${sign(payload)}`;
 }
 
-export function isValidSession(value: string | undefined | null): boolean {
-  if (!value) return false;
-  const [expiresRaw, signature] = value.split('.');
+/** Returns the staff id when the cookie is genuine and unexpired. */
+export function readSession(value: string | undefined | null): number | null {
+  if (!value) return null;
+  const parts = value.split('.');
+  if (parts.length !== 3) return null;
+  const [expiresRaw, staffRaw, signature] = parts;
   const expires = Number(expiresRaw);
-  if (!expires || !signature || Date.now() > expires) return false;
-  const expected = sign(String(expires));
+  const staffId = Number(staffRaw);
+  if (!expires || !staffId || Date.now() > expires) return null;
+  const expected = sign(`${expiresRaw}.${staffRaw}`);
   const a = Buffer.from(signature);
   const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return staffId;
 }

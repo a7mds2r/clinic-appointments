@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { SCHEMA_SQL } from '../../db/schema.mjs';
+import { SCHEMA_SQL_FULL } from '../../db/schema.mjs';
 
 export type Row = Record<string, unknown>;
 
@@ -46,7 +46,7 @@ export function getDb(): Promise<Db> {
   if (!globalStore.__clinicDb) {
     globalStore.__clinicDb = (async () => {
       const db = await connect();
-      await db.exec(SCHEMA_SQL);
+      await db.exec(SCHEMA_SQL_FULL);
       return db;
     })();
   }

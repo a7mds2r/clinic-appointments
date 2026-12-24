@@ -16,6 +16,7 @@ import { diffDays, isISODate, localNow, weekdayOfISO } from './tz';
 export type BookingError =
   | 'name'
   | 'phone'
+  | 'email'
   | 'date'
   | 'service'
   | 'doctor'
@@ -29,6 +30,7 @@ export type BookingError =
 export const BOOKING_ERROR: Record<BookingError, string> = {
   name: 'اكتب اسم المريض (٣ حروف على الأقل).',
   phone: 'رقم الموبايل مش مظبوط. اكتبه زي كده: 01012345678',
+  email: 'الإيميل مش مظبوط. سيب خانته فاضية لو مش عايز تذكير.',
   date: 'اليوم ده مش متاح للحجز.',
   service: 'الخدمة دي مش متاحة.',
   doctor: 'الدكتور ده مش بيعمل الخدمة دي.',
@@ -47,6 +49,7 @@ export type BookingInput = {
   startMin: number;
   name: string;
   phone: string;
+  email?: string;
   notes?: string;
 };
 
@@ -68,6 +71,10 @@ export async function createAppointment(input: BookingInput): Promise<BookingRes
 
   const phone = normalizePhone(input.phone);
   if (!phone) return { ok: false, error: 'phone' };
+
+  const emailRaw = (input.email ?? '').trim().toLowerCase();
+  if (emailRaw && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailRaw)) return { ok: false, error: 'email' };
+  const email = emailRaw || null;
 
   const notes = (input.notes ?? '').trim().slice(0, 500) || null;
 
@@ -99,9 +106,9 @@ export async function createAppointment(input: BookingInput): Promise<BookingRes
   try {
     await q(
       `insert into appointments
-         (doctor_id, service_id, appt_date, start_min, end_min, patient_name, patient_phone, notes, token)
-       values ($1, $2, $3::date, $4, $5, $6, $7, $8, $9)`,
-      [doctor.id, service.id, input.date, start, start + settings.slot_minutes, name, phone, notes, token],
+         (doctor_id, service_id, appt_date, start_min, end_min, patient_name, patient_phone, patient_email, notes, token)
+       values ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10)`,
+      [doctor.id, service.id, input.date, start, start + settings.slot_minutes, name, phone, email, notes, token],
     );
   } catch (error) {
     const code = (error as { code?: string }).code;

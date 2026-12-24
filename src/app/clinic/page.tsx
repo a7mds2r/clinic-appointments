@@ -96,7 +96,7 @@ export default async function ClinicDayPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const today = localNow().date;
   const date = isISODate(sp.date) ? sp.date : today;
-  await requireStaff(`/clinic?date=${date}`);
+  const staff = await requireStaff(`/clinic?date=${date}`);
 
   const [settings, appointments, stats] = await Promise.all([
     getSettings(),
@@ -118,6 +118,7 @@ export default async function ClinicDayPage({ searchParams }: { searchParams: Pr
             <span className="brand-name">{settings.name}</span>
           </span>
           <span className="bar-spacer" />
+          <span className="note hide-sm" style={{ marginInlineEnd: 4 }}>{staff.name}</span>
           <Link href="/book" className="btn btn-sm btn-ghost hide-sm">صفحة الحجز</Link>
           <form action="/api/clinic/logout" method="post">
             <button type="submit" className="btn btn-sm btn-ghost">خروج</button>

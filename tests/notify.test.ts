@@ -1,0 +1,145 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+process.env.PGLITE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'clinic-notify-'));
+process.env.MAIL_PROVIDER = 'console';
+process.env.PUBLIC_BASE_URL = 'https://clinic.example.com';
+delete process.env.DATABASE_URL;
+
+const { q } = await import('../src/lib/db');
+const { buildDigests, dueReminders, reminderMessage, sendDigest, sendReminders } = await import('../src/lib/notify');
+const { addDaysISO, localNow } = await import('../src/lib/tz');
+
+const today = localNow().date;
+const tomorrow = addDaysISO(today, 1);
+
+async function addAppointment(opts: {
+  name: string;
+  email?: string | null;
+  status?: string;
+  date?: string;
+  start?: number;
+  doctor?: number;
+  reminded?: boolean;
+}) {
+  const doctor = opts.doctor ?? 1;
+  const service = doctor === 1 ? 1 : 2;
+  const rows = await q<{ id: number }>(
+    `insert into appointments
+       (doctor_id, service_id, appt_date, start_min, end_min, patient_name, patient_phone, patient_email, status, token, reminder_sent_at)
+     values ($1, $2, $3::date, $4, $5, $6, '01012345678', $7, $8, $9, $10)
+     returning id`,
+    [
+      doctor,
+      service,
+      opts.date ?? tomorrow,
+      opts.start ?? 1020,
+      (opts.start ?? 1020) + 20,
+      opts.name,
+      opts.email === undefined ? `${opts.name.replace(/\s/g, '')}@example.com` : opts.email,
+      opts.status ?? 'booked',
+      `tok-${Math.random().toString(36).slice(2, 10)}`,
+      opts.reminded ? new Date().toISOString() : null,
+    ],
+  );
+  return Number(rows[0].id);
+}
+
+beforeAll(async () => {
+  await q(`insert into clinic_settings (id, name, slot_minutes, booking_window_days, lead_minutes) values (1, 'عيادة', 20, 14, 0)`);
+  await q(`insert into doctors (id, name, specialty, email) values (1, 'د. سارة', 'أسنان', 'sara@clinic.test')`);
+  await q(`insert into doctors (id, name, specialty, email) values (2, 'د. محمود', 'أطفال', null)`);
+  await q(`insert into services (id, name) values (1, 'كشف أسنان'), (2, 'كشف أطفال')`);
+  await q(`insert into doctor_services (doctor_id, service_id) values (1, 1), (2, 2)`);
+});
+
+beforeEach(async () => {
+  await q('delete from appointments');
+});
+
+describe('dueReminders', () => {
+  it('بياخد بس مواعيد اليوم اللي عليه الدور', async () => {
+    await addAppointment({ name: 'أحمد', start: 1020 });
+    await addAppointment({ name: 'منى', start: 1040 });
+    const due = await dueReminders(tomorrow);
+    expect(due.map((row) => row.patient_name).sort()).toEqual(['أحمد', 'منى'].sort());
+    expect(await dueReminders(today)).toHaveLength(0);
+  });
+
+  it('بيستثني الملغي واللي اتبعتله تذكير واللي من غير إيميل', async () => {
+    await addAppointment({ name: 'مؤكد', start: 1020 });
+    await addAppointment({ name: 'ملغي', status: 'cancelled', start: 1040 });
+    await addAppointment({ name: 'اتبعتله', reminded: true, start: 1060 });
+    await addAppointment({ name: 'من غير إيميل', email: null, start: 1080 });
+    const due = await dueReminders(tomorrow);
+    expect(due).toHaveLength(1);
+    expect(due[0].patient_name).toBe('مؤكد');
+  });
+
+  it('رسالة التذكير فيها الميعاد والدكتور والخدمة ولينك الإلغاء', async () => {
+    await addAppointment({ name: 'أحمد', start: 1020 });
+    const [target] = await dueReminders(tomorrow);
+    const mail = reminderMessage(target);
+    expect(mail.to).toBe(target.email);
+    expect(mail.text).toContain(target.doctor_name);
+    expect(mail.text).toContain(target.service_name);
+    expect(mail.text).toContain(`https://clinic.example.com/a/${target.token}`);
+    expect(mail.subject).toContain('تذكير');
+  });
+});
+
+describe('sendReminders', () => {
+  it('بيبعت مرة واحدة بس ومش بيرجع يبعتها تاني', async () => {
+    await addAppointment({ name: 'أحمد', start: 1020 });
+    await addAppointment({ name: 'منى', start: 1060 });
+    const first = await sendReminders(tomorrow);
+    expect(first.total).toBe(2);
+    expect(first.sent).toBe(2);
+    expect(first.items.every((item) => item.ok)).toBe(true);
+
+    const second = await sendReminders(tomorrow);
+    expect(second.total).toBe(0);
+  });
+
+  it('كل مريض بياخد رسالته هو بس', async () => {
+    await addAppointment({ name: 'أحمد', start: 1020 });
+    await addAppointment({ name: 'منى', start: 1060 });
+    const report = await sendReminders(tomorrow);
+    expect(report.items.map((item) => item.to).sort()).toEqual(['أحمد@example.com', 'منى@example.com'].sort());
+  });
+});
+
+describe('sendDigest', () => {
+  it('بيجمّع مواعيد كل دكتور لوحده ويستثني الملغي', async () => {
+    await addAppointment({ name: 'أحمد', doctor: 1, start: 1020 });
+    await addAppointment({ name: 'منى', doctor: 1, start: 1040 });
+    await addAppointment({ name: 'ملغي', doctor: 1, status: 'cancelled', start: 1060 });
+    await addAppointment({ name: 'طفل', doctor: 2, start: 1080, date: tomorrow });
+
+    const digests = await buildDigests(tomorrow);
+    expect(digests).toHaveLength(2);
+    const sara = digests.find((digest) => digest.doctor_name === 'د. سارة')!;
+    expect(sara.count).toBe(2);
+    expect(sara.text).toContain('أحمد');
+    expect(sara.text).toContain('منى');
+    expect(sara.text).not.toContain('ملغي');
+  });
+
+  it('بيبعت للدكتور اللي عنده إيميل بس', async () => {
+    await addAppointment({ name: 'أحمد', doctor: 1 });
+    await addAppointment({ name: 'طفل', doctor: 2, start: 1080 });
+    const report = await sendDigest(tomorrow);
+    expect(report.total).toBe(2);
+    expect(report.sent).toBe(1);
+    expect(report.skippedNoEmail).toBe(1);
+    expect(report.items[0].to).toBe('sara@clinic.test');
+  });
+
+  it('مفيش مواعيد يعني مفيش إيميلات', async () => {
+    const report = await sendDigest(tomorrow);
+    expect(report.total).toBe(0);
+    expect(report.sent).toBe(0);
+  });
+});

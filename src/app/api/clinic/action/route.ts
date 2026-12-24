@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { SESSION_COOKIE, isValidSession } from '@/lib/session';
+import { SESSION_COOKIE, readSession } from '@/lib/session';
 import { applyStaffAction, type StaffAction } from '@/lib/booking';
 
 const ACTIONS: StaffAction[] = ['confirm', 'cancel', 'complete', 'no_show', 'reopen'];
 
 export async function POST(request: Request) {
   const store = await cookies();
-  if (!isValidSession(store.get(SESSION_COOKIE)?.value)) {
+  if (!readSession(store.get(SESSION_COOKIE)?.value)) {
     return NextResponse.redirect(new URL('/clinic/login', request.url), 303);
   }
 

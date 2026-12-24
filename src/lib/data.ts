@@ -25,6 +25,7 @@ export type Appointment = {
   status: AppointmentStatus;
   patient_name: string;
   patient_phone: string;
+  patient_email: string | null;
   notes: string | null;
   cancel_reason: string | null;
   doctor_id: number;
@@ -122,7 +123,7 @@ export function minStartFor(dateISO: string, leadMinutes: number, now = localNow
 export async function getDayAppointments(dateISO: string): Promise<Appointment[]> {
   return q<Appointment>(
     `select a.id, a.token, a.appt_date::text as appt_date, a.start_min, a.end_min, a.status,
-            a.patient_name, a.patient_phone, a.notes, a.cancel_reason,
+            a.patient_name, a.patient_phone, a.patient_email, a.notes, a.cancel_reason,
             a.doctor_id, d.name as doctor_name, d.specialty as doctor_specialty,
             a.service_id, s.name as service_name, a.created_at::text as created_at
      from appointments a
@@ -137,7 +138,7 @@ export async function getDayAppointments(dateISO: string): Promise<Appointment[]
 export async function getAppointmentByToken(token: string): Promise<Appointment | null> {
   return q1<Appointment>(
     `select a.id, a.token, a.appt_date::text as appt_date, a.start_min, a.end_min, a.status,
-            a.patient_name, a.patient_phone, a.notes, a.cancel_reason,
+            a.patient_name, a.patient_phone, a.patient_email, a.notes, a.cancel_reason,
             a.doctor_id, d.name as doctor_name, d.specialty as doctor_specialty,
             a.service_id, s.name as service_name, a.created_at::text as created_at
      from appointments a
@@ -151,7 +152,7 @@ export async function getAppointmentByToken(token: string): Promise<Appointment 
 export async function getAppointmentById(id: number): Promise<Appointment | null> {
   return q1<Appointment>(
     `select a.id, a.token, a.appt_date::text as appt_date, a.start_min, a.end_min, a.status,
-            a.patient_name, a.patient_phone, a.notes, a.cancel_reason,
+            a.patient_name, a.patient_phone, a.patient_email, a.notes, a.cancel_reason,
             a.doctor_id, d.name as doctor_name, d.specialty as doctor_specialty,
             a.service_id, s.name as service_name, a.created_at::text as created_at
      from appointments a

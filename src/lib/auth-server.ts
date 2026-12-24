@@ -1,14 +1,17 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { SESSION_COOKIE, isValidSession } from './session';
+import { SESSION_COOKIE, readSession } from './session';
+import { getStaffById, type Staff } from './staff';
 
-export async function isStaff(): Promise<boolean> {
+export async function currentStaff(): Promise<Staff | null> {
   const store = await cookies();
-  return isValidSession(store.get(SESSION_COOKIE)?.value);
+  const staffId = readSession(store.get(SESSION_COOKIE)?.value);
+  if (!staffId) return null;
+  return getStaffById(staffId);
 }
 
-export async function requireStaff(nextPath = '/clinic'): Promise<void> {
-  if (!(await isStaff())) {
-    redirect(`/clinic/login?next=${encodeURIComponent(nextPath)}`);
-  }
+export async function requireStaff(nextPath = '/clinic'): Promise<Staff> {
+  const staff = await currentStaff();
+  if (!staff) redirect(`/clinic/login?next=${encodeURIComponent(nextPath)}`);
+  return staff;
 }

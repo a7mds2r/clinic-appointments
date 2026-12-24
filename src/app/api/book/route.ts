@@ -11,6 +11,7 @@ export async function POST(request: Request) {
   const start = read('start');
   const name = read('name');
   const phone = read('phone');
+  const email = read('email');
   const notes = read('notes');
 
   const result = await createAppointment({
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
     startMin: Number(start),
     name,
     phone,
+    email,
     notes,
   });
 
@@ -32,6 +34,7 @@ export async function POST(request: Request) {
     back.searchParams.set('error', result.error);
     if (name) back.searchParams.set('name', name);
     if (phone) back.searchParams.set('phone', phone);
+    if (email) back.searchParams.set('email', email);
     if (notes) back.searchParams.set('notes', notes);
     return NextResponse.redirect(back, 303);
   }

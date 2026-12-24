@@ -143,6 +143,28 @@ describe('createAppointment', () => {
     expect(result).toEqual({ ok: false, error: 'doctor' });
   });
 
+  it('بيحفظ إيميل المريض', async () => {
+    const result = await createAppointment({ ...base, email: 'Test@Example.com' });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const row = await q1<{ patient_email: string }>('select patient_email from appointments where token = $1', [result.token]);
+      expect(row?.patient_email).toBe('test@example.com');
+    }
+  });
+
+  it('بيرفض إيميل غلط', async () => {
+    expect(await createAppointment({ ...base, email: 'not-an-email' })).toEqual({ ok: false, error: 'email' });
+  });
+
+  it('بيقبل من غير إيميل', async () => {
+    const result = await createAppointment({ ...base, email: '' });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const row = await q1<{ patient_email: string | null }>('select patient_email from appointments where token = $1', [result.token]);
+      expect(row?.patient_email).toBeNull();
+    }
+  });
+
   it('بيحفظ الملاحظات وبيقصّها', async () => {
     const notes = 'م'.repeat(600);
     const result = await createAppointment({ ...base, notes });

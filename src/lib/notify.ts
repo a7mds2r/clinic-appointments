@@ -1,0 +1,171 @@
+import { q } from './db';
+import { sendMail, type MailResult } from './mail';
+import { formatDateLong, formatTime } from './tz';
+
+export function baseUrl(): string {
+  return (process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+}
+
+export type ReminderTarget = {
+  id: number;
+  token: string;
+  email: string;
+  patient_name: string;
+  doctor_name: string;
+  service_name: string;
+  appt_date: string;
+  start_min: number;
+};
+
+/** Appointments on that day that still need a reminder: booked, has an email, not sent yet. */
+export async function dueReminders(dateISO: string): Promise<ReminderTarget[]> {
+  return q<ReminderTarget>(
+    `select a.id, a.token, a.patient_email as email, a.patient_name,
+            d.name as doctor_name, s.name as service_name,
+            a.appt_date::text as appt_date, a.start_min
+     from appointments a
+     join doctors d on d.id = a.doctor_id
+     join services s on s.id = a.service_id
+     where a.appt_date = $1::date
+       and a.status in ('booked', 'confirmed')
+       and a.patient_email is not null
+       and a.reminder_sent_at is null
+     order by a.start_min`,
+    [dateISO],
+  );
+}
+
+export function reminderMessage(target: ReminderTarget) {
+  const when = `${formatDateLong(target.appt_date)} الساعة ${formatTime(Number(target.start_min))}`;
+  const link = `${baseUrl()}/a/${target.token}`;
+  return {
+    to: target.email,
+    subject: `تذكير بميعادك: ${when}`,
+    text: [
+      `مرحبًا ${target.patient_name}،`,
+      '',
+      `فاكرينك بميعادك في العيادة: ${when}.`,
+      `الخدمة: ${target.service_name}`,
+      `الدكتور: ${target.doctor_name}`,
+      '',
+      'لو الميعاد مش مناسب، تقدر تلغيه من اللينك ده:',
+      link,
+      '',
+      'لو محتاج تغيّره، كلم العيادة.',
+    ].join('\n'),
+  };
+}
+
+export type SendReport = {
+  date: string;
+  total: number;
+  sent: number;
+  failed: number;
+  items: { id: number; to: string; ok: boolean; error?: string }[];
+};
+
+export async function sendReminders(dateISO: string): Promise<SendReport> {
+  const targets = await dueReminders(dateISO);
+  const items: SendReport['items'] = [];
+  for (const target of targets) {
+    const result: MailResult = await sendMail(reminderMessage(target));
+    if (result.ok) {
+      await q(`update appointments set reminder_sent_at = now() where id = $1`, [target.id]);
+    }
+    items.push({ id: target.id, to: target.email, ok: result.ok, error: result.error });
+  }
+  return {
+    date: dateISO,
+    total: targets.length,
+    sent: items.filter((item) => item.ok).length,
+    failed: items.filter((item) => !item.ok).length,
+    items,
+  };
+}
+
+export type DoctorDigest = {
+  doctor_id: number;
+  doctor_name: string;
+  email: string;
+  subject: string;
+  text: string;
+  count: number;
+};
+
+type DigestRow = {
+  doctor_id: number;
+  doctor_name: string;
+  email: string | null;
+  patient_name: string;
+  service_name: string;
+  start_min: number;
+  status: string;
+};
+
+export async function buildDigests(dateISO: string): Promise<DoctorDigest[]> {
+  const rows = await q<DigestRow>(
+    `select d.id as doctor_id, d.name as doctor_name, d.email,
+            a.patient_name, s.name as service_name, a.start_min, a.status
+     from appointments a
+     join doctors d on d.id = a.doctor_id
+     join services s on s.id = a.service_id
+     where a.appt_date = $1::date and a.status <> 'cancelled'
+     order by d.id, a.start_min`,
+    [dateISO],
+  );
+
+  const byDoctor = new Map<number, DoctorDigest>();
+  for (const row of rows) {
+    const id = Number(row.doctor_id);
+    if (!byDoctor.has(id)) {
+      byDoctor.set(id, {
+        doctor_id: id,
+        doctor_name: row.doctor_name,
+        email: row.email ?? '',
+        subject: `مواعيدك يوم ${formatDateLong(dateISO)}`,
+        text: '',
+        count: 0,
+      });
+    }
+    byDoctor.get(id)!.count += 1;
+  }
+
+  for (const digest of byDoctor.values()) {
+    const lines = rows
+      .filter((row) => Number(row.doctor_id) === digest.doctor_id)
+      .map((row) => `• ${formatTime(Number(row.start_min))} — ${row.patient_name} (${row.service_name})`);
+    digest.text = [
+      `مرحبًا ${digest.doctor_name}،`,
+      '',
+      `مواعيدك يوم ${formatDateLong(dateISO)}: ${digest.count}`,
+      '',
+      ...lines,
+      '',
+      '— نظام مواعيد العيادة',
+    ].join('\n');
+  }
+
+  return [...byDoctor.values()];
+}
+
+export async function sendDigest(dateISO: string): Promise<SendReport & { skippedNoEmail: number }> {
+  const digests = await buildDigests(dateISO);
+  const items: SendReport['items'] = [];
+  let skippedNoEmail = 0;
+  for (const digest of digests) {
+    if (!digest.email) {
+      skippedNoEmail += 1;
+      continue;
+    }
+    const result = await sendMail({ to: digest.email, subject: digest.subject, text: digest.text });
+    items.push({ id: digest.doctor_id, to: digest.email, ok: result.ok, error: result.error });
+  }
+  return {
+    date: dateISO,
+    total: digests.length,
+    sent: items.filter((item) => item.ok).length,
+    failed: items.filter((item) => !item.ok).length,
+    skippedNoEmail,
+    items,
+  };
+}

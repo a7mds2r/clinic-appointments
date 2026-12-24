@@ -7,7 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SCHEMA_SQL } from '../db/schema.mjs';
+import { SCHEMA_SQL_FULL } from '../db/schema.mjs';
+import { hashPassword } from '../db/password.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -48,7 +49,7 @@ async function connect() {
 }
 
 const db = await connect();
-await db.exec(SCHEMA_SQL);
+await db.exec(SCHEMA_SQL_FULL);
 
 if (reset) {
   await db.exec(`truncate table appointments, doctor_services, doctor_schedule, doctors, services, clinic_settings restart identity cascade;`);
@@ -107,13 +108,13 @@ for (const [index, doctor] of (config.doctors ?? []).entries()) {
   let id;
   if (existing.length) {
     id = existing[0].id;
-    await db.query('update doctors set specialty = $2, active = true, sort_order = $3 where id = $1', [
-      id, doctor.specialty ?? null, index,
+    await db.query('update doctors set specialty = $2, active = true, sort_order = $3, email = $4 where id = $1', [
+      id, doctor.specialty ?? null, index, doctor.email ?? null,
     ]);
   } else {
     const inserted = await db.query(
-      'insert into doctors (name, specialty, sort_order) values ($1, $2, $3) returning id',
-      [doctor.name, doctor.specialty ?? null, index],
+      'insert into doctors (name, specialty, sort_order, email) values ($1, $2, $3, $4) returning id',
+      [doctor.name, doctor.specialty ?? null, index, doctor.email ?? null],
     );
     id = inserted[0].id;
   }
@@ -138,6 +139,19 @@ for (const [index, doctor] of (config.doctors ?? []).entries()) {
     }
   }
   console.log(`• doctor: ${doctor.name}`);
+}
+
+for (const member of config.staff ?? []) {
+  const hash = hashPassword(member.password);
+  const existing = await db.query('select id from staff where phone = $1', [member.phone]);
+  if (existing.length) {
+    await db.query('update staff set name = $2, password_hash = $3, active = true where phone = $1', [member.phone, member.name, hash]);
+  } else {
+    await db.query('insert into staff (name, phone, password_hash, role) values ($1, $2, $3, $4)', [
+      member.name, member.phone, hash, member.role ?? 'staff',
+    ]);
+  }
+  console.log(`• staff: ${member.name} (${member.phone})`);
 }
 
 const [{ total }] = await db.query('select count(*)::int as total from appointments');

@@ -15,6 +15,7 @@ type Search = {
   error?: string;
   name?: string;
   phone?: string;
+  email?: string;
   notes?: string;
 };
 
@@ -100,6 +101,21 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
             style={{ textAlign: 'right' }}
           />
           <div className="hint">هنبعتلك عليه تأكيد الحجز وتفاصيل الميعاد.</div>
+        </div>
+        <div className="field">
+          <label htmlFor="email">الإيميل <span style={{ color: 'var(--faint)', fontWeight: 500 }}>(اختياري)</span></label>
+          <input
+            className="input"
+            id="email"
+            name="email"
+            type="email"
+            dir="ltr"
+            placeholder="you@example.com"
+            defaultValue={sp.email ?? ''}
+            autoComplete="email"
+            style={{ textAlign: 'right' }}
+          />
+          <div className="hint">لو كتبته، هيوصلك تذكير بالميعاد قبلها بيوم، وفيه لينك الإلغاء.</div>
         </div>
         <div className="field">
           <label htmlFor="notes">ملاحظات <span style={{ color: 'var(--faint)', fontWeight: 500 }}>(اختياري)</span></label>

@@ -66,3 +66,22 @@ create unique index if not exists appointments_slot_uidx
 
 create index if not exists appointments_date_idx on appointments (appt_date, doctor_id);
 `;
+
+export const SCHEMA_SQL_FULL = SCHEMA_SQL + `
+create table if not exists staff (
+  id serial primary key,
+  name text not null,
+  phone text not null unique,
+  password_hash text not null,
+  role text not null default 'staff',
+  doctor_id integer references doctors(id) on delete set null,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  constraint staff_role_check check (role in ('staff', 'doctor'))
+);
+
+alter table doctors add column if not exists email text;
+alter table appointments add column if not exists patient_email text;
+alter table appointments add column if not exists reminder_sent_at timestamptz;
+alter table appointments add column if not exists confirmation_sent_at timestamptz;
+`;
