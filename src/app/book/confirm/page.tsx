@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Steps, TopBar } from '@/components/chrome';
+import { Icon, Steps, TopBar } from '@/components/chrome';
 import { BOOKING_ERROR, freeSlots, type BookingError } from '@/lib/booking';
 import { doctorOffersService, getDoctor, getService, getSettings } from '@/lib/data';
 import { formatDateLong, isISODate } from '@/lib/tz';
@@ -39,13 +39,14 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
 
   if (!chosen) {
     return (
-      <div className="shell">
+      <div className="wrap">
         <TopBar back={backToTime} title="حجز ميعاد" />
-        <Steps total={4} current={4} />
-        <div className="card center">
-          <div className="alert alert-error" style={{ marginBottom: 16 }}>
-            الميعاد ده اتحجز قبل كده. اختار ميعاد تاني.
+        <Steps current={4} />
+        <div className="card center stack-4">
+          <div style={{ color: 'var(--danger)', display: 'grid', placeItems: 'center' }}>
+            <Icon name="clock" size={34} />
           </div>
+          <div className="alert alert-error">الميعاد ده اتحجز قبل كده. اختار ميعاد تاني.</div>
           <Link href={backToTime} className="btn btn-primary">ارجع للمواعيد</Link>
         </div>
       </div>
@@ -53,24 +54,28 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
   }
 
   return (
-    <div className="shell">
+    <div className="wrap">
       <TopBar back={backToTime} title="حجز ميعاد" />
-      <Steps total={4} current={4} />
-      <h2 style={{ fontSize: 21, margin: '4px 0 12px' }}>تأكيد الحجز</h2>
+      <Steps current={4} />
+      <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em', marginBottom: 16 }}>تأكيد الحجز</h1>
 
-      <div className="card" style={{ marginBottom: 14 }}>
-        <dl style={{ margin: 0 }}>
-          <div className="summary-row"><dt>اليوم</dt><dd>{formatDateLong(date)}</dd></div>
-          <div className="summary-row"><dt>الميعاد</dt><dd>{chosen.time}</dd></div>
-          <div className="summary-row"><dt>الدكتور</dt><dd>{doctor.name}</dd></div>
-          <div className="summary-row"><dt>الخدمة</dt><dd>{service.name}</dd></div>
-          <div className="summary-row"><dt>المدة</dt><dd>{settings.slot_minutes} دقيقة</dd></div>
-        </dl>
+      <div className="receipt" style={{ marginBottom: 18 }}>
+        <div className="receipt-head">
+          <strong>{formatDateLong(date)}</strong>
+          <span className="pill pill-booked">{chosen.time}</span>
+        </div>
+        <div className="receipt-body">
+          <dl style={{ margin: 0 }}>
+            <div className="kv"><dt>الدكتور</dt><dd>{doctor.name}</dd></div>
+            <div className="kv"><dt>الخدمة</dt><dd>{service.name}</dd></div>
+            <div className="kv"><dt>المدة</dt><dd className="num">{settings.slot_minutes} دقيقة</dd></div>
+          </dl>
+        </div>
       </div>
 
-      {errorMessage ? <div className="alert alert-error">{errorMessage}</div> : null}
+      {errorMessage ? <div className="alert alert-error" style={{ marginBottom: 16 }}>{errorMessage}</div> : null}
 
-      <form action="/api/book" method="post" className="card">
+      <form action="/api/book" method="post">
         <input type="hidden" name="service" value={service.id} />
         <input type="hidden" name="doctor" value={doctor.id} />
         <input type="hidden" name="date" value={date} />
@@ -78,11 +83,12 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
 
         <div className="field">
           <label htmlFor="name">اسم المريض</label>
-          <input id="name" name="name" required minLength={3} maxLength={80} defaultValue={sp.name ?? ''} autoComplete="name" />
+          <input className="input" id="name" name="name" required minLength={3} maxLength={80} defaultValue={sp.name ?? ''} autoComplete="name" placeholder="الاسم الثلاثي" />
         </div>
         <div className="field">
           <label htmlFor="phone">رقم الموبايل</label>
           <input
+            className="input"
             id="phone"
             name="phone"
             required
@@ -91,18 +97,21 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
             placeholder="01xxxxxxxxx"
             defaultValue={sp.phone ?? ''}
             autoComplete="tel"
+            style={{ textAlign: 'right' }}
           />
-          <div className="hint">عليه هنبعتلك تأكيد الحجز.</div>
+          <div className="hint">هنبعتلك عليه تأكيد الحجز وتفاصيل الميعاد.</div>
         </div>
         <div className="field">
-          <label htmlFor="notes">ملاحظات (اختياري)</label>
-          <textarea id="notes" name="notes" maxLength={500} defaultValue={sp.notes ?? ''} />
+          <label htmlFor="notes">ملاحظات <span style={{ color: 'var(--faint)', fontWeight: 500 }}>(اختياري)</span></label>
+          <textarea className="input" id="notes" name="notes" maxLength={500} defaultValue={sp.notes ?? ''} placeholder="مثال: أول زيارة، أو ألم في الضرس الشمال" />
         </div>
 
         <button type="submit" className="btn btn-primary">تأكيد الحجز</button>
       </form>
 
-      <p className="footer-note">بالحجز أنت موافق إن العيادة تتواصل معاك على الرقم ده بخصوص الميعاد.</p>
+      <p className="note center" style={{ marginTop: 18 }}>
+        بالحجز أنت موافق إن العيادة تتواصل معاك على الرقم ده بخصوص الميعاد.
+      </p>
     </div>
   );
 }

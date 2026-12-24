@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Steps, TopBar } from '@/components/chrome';
+import { Icon, Steps, TopBar } from '@/components/chrome';
 import {
   doctorOffersService,
   getDoctor,
@@ -50,21 +50,25 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
     days[0];
 
   const slots = slotsByDay.get(selected) ?? [];
+  const morning = slots.filter((slot) => slot.start_min < 720);
+  const evening = slots.filter((slot) => slot.start_min >= 720);
   const anyAvailable = days.some((day) => (slotsByDay.get(day)?.length ?? 0) > 0);
 
+  const slotLink = (slot: Slot) =>
+    `/book/confirm?service=${service.id}&doctor=${doctor.id}&date=${selected}&start=${slot.start_min}`;
+
   return (
-    <div className="shell">
+    <div className="wrap">
       <TopBar back={`/book/doctor?service=${service.id}`} title="حجز ميعاد" />
-      <Steps total={4} current={3} />
-      <h2 style={{ fontSize: 21, margin: '4px 0 4px' }}>اختار الميعاد</h2>
-      <p className="muted small" style={{ marginTop: 0, marginBottom: 12 }}>
-        {doctor.name} · {service.name}
-      </p>
+      <Steps current={3} />
+      <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>اختار الميعاد</h1>
+      <p className="note" style={{ margin: '6px 0 14px' }}>{doctor.name} · {service.name}</p>
 
       <div className="days">
         {days.map((day) => {
           const count = slotsByDay.get(day)?.length ?? 0;
           const isOn = day === selected;
+          const isToday = day === now.date;
           const classes = ['day', isOn ? 'on' : '', count === 0 && !isOn ? 'off' : ''].join(' ').trim();
           return (
             <Link
@@ -74,38 +78,50 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
               aria-current={isOn ? 'date' : undefined}
             >
               <div className="day-name">{weekdayName(weekdayOfISO(day))}</div>
-              <div className="day-num">{day.slice(8)}</div>
+              <div className="day-num">{Number(day.slice(8))}</div>
+              <div className="day-today">{isToday ? 'النهاردة' : count > 0 ? `${count}` : '—'}</div>
             </Link>
           );
         })}
       </div>
 
-      <div className="section-label" style={{ marginTop: 6 }}>{formatDateLong(selected)}</div>
+      <div className="label" style={{ marginTop: 22 }}>{formatDateLong(selected)}</div>
 
       {!anyAvailable ? (
         <div className="empty">
+          <div className="empty-icon"><Icon name="calendar" size={28} /></div>
           مفيش مواعيد فاضية في الفترة الجاية.
-          <div className="small" style={{ marginTop: 8 }}>كلم العيادة يحجزولك.</div>
+          <div className="note" style={{ marginTop: 8 }}>كلم العيادة يحجزولك.</div>
         </div>
       ) : slots.length === 0 ? (
         <div className="empty">
+          <div className="empty-icon"><Icon name="clock" size={28} /></div>
           مفيش مواعيد فاضية في اليوم ده.
-          <div className="small" style={{ marginTop: 8 }}>اختار يوم تاني من اللي فوق.</div>
+          <div className="note" style={{ marginTop: 8 }}>اختار يوم تاني من الشريط اللي فوق.</div>
         </div>
       ) : (
         <>
-          <div className="slots">
-            {slots.map((slot) => (
-              <Link
-                key={slot.start_min}
-                href={`/book/confirm?service=${service.id}&doctor=${doctor.id}&date=${selected}&start=${slot.start_min}`}
-                className="slot"
-              >
-                {slot.time}
-              </Link>
-            ))}
-          </div>
-          <p className="muted small" style={{ marginTop: 12 }}>
+          {morning.length > 0 ? (
+            <section className="slot-group">
+              <h3>صباحًا</h3>
+              <div className="slots">
+                {morning.map((slot) => (
+                  <Link key={slot.start_min} href={slotLink(slot)} className="slot">{slot.time}</Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+          {evening.length > 0 ? (
+            <section className="slot-group">
+              <h3>مساءً</h3>
+              <div className="slots">
+                {evening.map((slot) => (
+                  <Link key={slot.start_min} href={slotLink(slot)} className="slot">{slot.time}</Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+          <p className="note" style={{ marginTop: 18 }}>
             {slots.length} ميعاد فاضي · مدة الميعاد {settings.slot_minutes} دقيقة
           </p>
         </>

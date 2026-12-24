@@ -1,76 +1,88 @@
 import Link from 'next/link';
+import { Icon, StatusPill } from '@/components/chrome';
 import { requireStaff } from '@/lib/auth-server';
 import { STATUS_LABEL, getDayAppointments, getDayStats, getSettings, type Appointment } from '@/lib/data';
 import { isMobile, prettyPhone, whatsappNumber } from '@/lib/phone';
-import { addDaysISO, formatDateLong, formatTime, isISODate, localNow, weekdayOfISO } from '@/lib/tz';
+import { addDaysISO, formatDateLong, formatTime, isISODate, localNow } from '@/lib/tz';
 
 export const dynamic = 'force-dynamic';
 
 type Search = { date?: string };
 
-function ActionButton({ label, action, appointment, tone }: {
+function Action({ label, action, appointment, tone, icon }: {
   label: string;
   action: string;
   appointment: Appointment;
   tone?: string;
+  icon?: 'check' | 'plus';
 }) {
   return (
     <form action="/api/clinic/action" method="post">
       <input type="hidden" name="id" value={appointment.id} />
       <input type="hidden" name="date" value={appointment.appt_date} />
       <input type="hidden" name="action" value={action} />
-      <button type="submit" className={`btn btn-sm ${tone ?? 'btn-outline'}`}>{label}</button>
+      <button type="submit" className={`btn btn-sm ${tone ?? 'btn-ghost'}`}>
+        {icon ? <Icon name={icon} size={14} /> : null}
+        {label}
+      </button>
     </form>
   );
 }
 
-function AppointmentCard({ appointment, clinicName }: { appointment: Appointment; clinicName: string }) {
+function AppointmentRow({ appointment, clinicName }: { appointment: Appointment; clinicName: string }) {
   const message = `مرحبًا ${appointment.patient_name}، ميعادك في ${clinicName} يوم ${formatDateLong(appointment.appt_date)} الساعة ${formatTime(appointment.start_min)} مع ${appointment.doctor_name}. للتأكيد رد بـ"تمام".`;
   const waLink = `https://wa.me/${whatsappNumber(appointment.patient_phone)}?text=${encodeURIComponent(message)}`;
-  const canCancel = appointment.status === 'booked' || appointment.status === 'confirmed';
+  const open = appointment.status === 'booked' || appointment.status === 'confirmed';
 
   return (
     <div className="appt">
       <div className="appt-main">
-        <div className="appt-head">
+        <div className="appt-top">
           <span className="appt-time">{formatTime(appointment.start_min)}</span>
           <span className="appt-name">{appointment.patient_name}</span>
-          <span className={`badge badge-${appointment.status}`}>{STATUS_LABEL[appointment.status]}</span>
+          <StatusPill status={appointment.status} label={STATUS_LABEL[appointment.status]} />
         </div>
         <div className="appt-meta">
           {appointment.service_name} · {appointment.doctor_name} ·{' '}
-          <a href={`tel:${appointment.patient_phone}`} dir="ltr">{prettyPhone(appointment.patient_phone)}</a>
-          {' '}· رقم {appointment.token.slice(0, 6).toUpperCase()}
-          {appointment.notes ? ` · ملاحظات: ${appointment.notes}` : ''}
-          {appointment.status === 'cancelled' && appointment.cancel_reason ? ` · سبب الإلغاء: ${appointment.cancel_reason}` : ''}
+          <a href={`tel:${appointment.patient_phone}`} className="mono">{prettyPhone(appointment.patient_phone)}</a>
+          {' '}· <span className="mono">{appointment.token.slice(0, 6).toUpperCase()}</span>
+          {appointment.notes ? <> · {appointment.notes}</> : null}
+          {appointment.status === 'cancelled' && appointment.cancel_reason ? <> · سبب الإلغاء: {appointment.cancel_reason}</> : null}
         </div>
       </div>
       <div className="appt-actions">
-        {appointment.status === 'booked' ? <ActionButton label="تأكيد" action="confirm" appointment={appointment} tone="btn-primary" /> : null}
-        {appointment.status === 'booked' || appointment.status === 'confirmed' ? (
+        {appointment.status === 'booked' ? <Action label="تأكيد" action="confirm" appointment={appointment} tone="btn-primary" icon="check" /> : null}
+        {open ? (
           <>
-            <ActionButton label="خلص" action="complete" appointment={appointment} />
-            <ActionButton label="مفيش حضور" action="no_show" appointment={appointment} />
+            <Action label="خلص" action="complete" appointment={appointment} />
+            <Action label="مفيش حضور" action="no_show" appointment={appointment} />
           </>
         ) : null}
         {appointment.status === 'cancelled' || appointment.status === 'no_show' ? (
-          <ActionButton label="إرجاع" action="reopen" appointment={appointment} />
+          <Action label="إرجاع" action="reopen" appointment={appointment} />
         ) : null}
         {isMobile(appointment.patient_phone) ? (
-          <a href={waLink} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline">واتساب</a>
+          <a href={waLink} target="_blank" rel="noreferrer" className="btn btn-sm btn-ghost" aria-label="رسالة واتساب">
+            <Icon name="whatsapp" size={15} />
+            واتساب
+          </a>
         ) : null}
-        {canCancel ? (
-          <details style={{ display: 'inline-block' }}>
-            <summary className="btn btn-sm btn-outline" style={{ listStyle: 'none' }}>إلغاء</summary>
-            <form action="/api/clinic/action" method="post" style={{ marginTop: 8, display: 'flex', gap: 6 }}>
+        {open ? (
+          <details style={{ display: 'inline-block', position: 'relative' }}>
+            <summary className="btn btn-sm btn-ghost" style={{ listStyle: 'none' }}>إلغاء</summary>
+            <form
+              action="/api/clinic/action"
+              method="post"
+              style={{
+                marginTop: 8, display: 'flex', gap: 6, alignItems: 'center',
+                background: 'var(--surface)', border: '1px solid var(--line)',
+                borderRadius: 12, padding: 8, boxShadow: 'var(--shadow-2)',
+              }}
+            >
               <input type="hidden" name="id" value={appointment.id} />
               <input type="hidden" name="date" value={appointment.appt_date} />
               <input type="hidden" name="action" value="cancel" />
-              <input
-                name="reason"
-                placeholder="سبب الإلغاء"
-                style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontFamily: 'inherit' }}
-              />
+              <input name="reason" placeholder="سبب الإلغاء" className="input" style={{ padding: '8px 10px', minWidth: 150 }} />
               <button type="submit" className="btn btn-sm btn-danger">الغي</button>
             </form>
           </details>
@@ -95,69 +107,67 @@ export default async function ClinicDayPage({ searchParams }: { searchParams: Pr
   const prev = addDaysISO(date, -1);
   const next = addDaysISO(date, 1);
   const active = appointments.filter((appointment) => appointment.status !== 'cancelled');
+  const cancelled = appointments.filter((appointment) => appointment.status === 'cancelled');
 
   return (
-    <div className="shell-wide">
-      <div className="topbar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">+</span>
-          <span>{settings.name}</span>
+    <div className="wrap-wide">
+      <header className="c-head">
+        <div className="bar" style={{ paddingTop: 0 }}>
+          <span className="brand">
+            <span className="brand-mark"><Icon name="plus" size={18} /></span>
+            <span className="brand-name">{settings.name}</span>
+          </span>
+          <span className="bar-spacer" />
+          <Link href="/book" className="btn btn-sm btn-ghost hide-sm">صفحة الحجز</Link>
+          <form action="/api/clinic/logout" method="post">
+            <button type="submit" className="btn btn-sm btn-ghost">خروج</button>
+          </form>
         </div>
-        <div className="topbar-spacer" />
-        <Link href="/book" className="btn btn-sm btn-outline">صفحة الحجز</Link>
-        <form action="/api/clinic/logout" method="post">
-          <button type="submit" className="btn btn-sm btn-outline">خروج</button>
-        </form>
-      </div>
+        <div className="c-toolbar">
+          <Link href={`/clinic?date=${prev}`} className="icon-btn" aria-label="اليوم السابق"><Icon name="back" size={17} /></Link>
+          <span className="c-date">{formatDateLong(date)}</span>
+          <Link href={`/clinic?date=${next}`} className="icon-btn" aria-label="اليوم التالي"><Icon name="chev" size={17} /></Link>
+          {date !== today ? <Link href="/clinic" className="btn btn-sm btn-primary">النهاردة</Link> : null}
+          <span className="bar-spacer" />
+          <form action="/clinic" method="get" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input type="date" name="date" defaultValue={date} className="input" style={{ padding: '8px 10px', width: 'auto' }} />
+            <button type="submit" className="btn btn-sm btn-ghost">روح</button>
+          </form>
+        </div>
+      </header>
 
-      <div className="clinic-toolbar">
-        <Link href={`/clinic?date=${prev}`} className="btn btn-sm btn-outline">‹ اليوم اللي قبله</Link>
-        <div className="clinic-date">{formatDateLong(date)}</div>
-        <Link href={`/clinic?date=${next}`} className="btn btn-sm btn-outline">اليوم اللي بعده ›</Link>
-        {date !== today ? <Link href="/clinic" className="btn btn-sm btn-primary">النهاردة</Link> : null}
-        <div className="topbar-spacer" />
-        <form action="/clinic" method="get" style={{ display: 'flex', gap: 6 }}>
-          <input
-            type="date"
-            name="date"
-            defaultValue={date}
-            style={{ padding: '8px 10px', borderRadius: 10, border: '1px solid #e2e8f0', fontFamily: 'inherit' }}
-          />
-          <button type="submit" className="btn btn-sm btn-outline">روح</button>
-        </form>
-      </div>
-
-      <div className="stats">
-        <div className="stat"><div className="stat-num">{stats.total}</div><div className="stat-label">إجمالي الحجوزات</div></div>
-        <div className="stat"><div className="stat-num">{stats.active}</div><div className="stat-label">مستنية تأكيد</div></div>
-        <div className="stat"><div className="stat-num">{stats.confirmed}</div><div className="stat-label">مؤكدة</div></div>
-        <div className="stat"><div className="stat-num">{stats.done}</div><div className="stat-label">خلصت</div></div>
-        <div className="stat"><div className="stat-num">{stats.cancelled}</div><div className="stat-label">ملغية</div></div>
+      <div className="statbar">
+        <div className="stat"><div className="stat-n">{stats.total}</div><div className="stat-l">إجمالي الحجوزات</div></div>
+        <div className="stat"><div className="stat-n">{stats.active}</div><div className="stat-l">مستنية تأكيد</div></div>
+        <div className="stat"><div className="stat-n">{stats.confirmed}</div><div className="stat-l">مؤكدة</div></div>
+        <div className="stat"><div className="stat-n">{stats.done}</div><div className="stat-l">خلصت</div></div>
+        <div className="stat"><div className="stat-n">{stats.cancelled}</div><div className="stat-l">ملغية</div></div>
       </div>
 
       {active.length === 0 ? (
         <div className="empty">
+          <div className="empty-icon"><Icon name="inbox" size={28} /></div>
           مفيش مواعيد في اليوم ده.
-          <div className="small" style={{ marginTop: 8 }}>
-            <Link href="/book">افتح صفحة الحجز</Link> وجرب تحجز ميعاد.
+          <div className="note" style={{ marginTop: 8 }}>
+            <Link href="/book" style={{ color: 'var(--brand)', fontWeight: 600 }}>افتح صفحة الحجز</Link> وجرب تحجز ميعاد.
           </div>
         </div>
       ) : (
         active.map((appointment) => (
-          <AppointmentCard key={appointment.id} appointment={appointment} clinicName={settings.name} />
+          <AppointmentRow key={appointment.id} appointment={appointment} clinicName={settings.name} />
         ))
       )}
 
-      {appointments.some((appointment) => appointment.status === 'cancelled') ? (
+      {cancelled.length > 0 ? (
         <>
-          <div className="section-label">حجوزات ملغية</div>
-          {appointments.filter((appointment) => appointment.status === 'cancelled').map((appointment) => (
-            <AppointmentCard key={appointment.id} appointment={appointment} clinicName={settings.name} />
+          <div className="label">حجوزات ملغية</div>
+          {cancelled.map((appointment) => (
+            <AppointmentRow key={appointment.id} appointment={appointment} clinicName={settings.name} />
           ))}
         </>
       ) : null}
 
-      <p className="footer-note">
+      <p className="note center" style={{ marginTop: 28 }}>
         الحجز الملغي بيرجّع الميعاد متاح تلقائيًا للمرضى. الصفحة بتتحدث مع كل تحميل.
       </p>
     </div>
