@@ -84,4 +84,11 @@ alter table doctors add column if not exists email text;
 alter table appointments add column if not exists patient_email text;
 alter table appointments add column if not exists reminder_sent_at timestamptz;
 alter table appointments add column if not exists confirmation_sent_at timestamptz;
+
+create table if not exists telegram_chats (
+  chat_id text primary key,
+  name text,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
 `;

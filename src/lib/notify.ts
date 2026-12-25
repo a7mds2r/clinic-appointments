@@ -99,6 +99,7 @@ type DigestRow = {
   doctor_name: string;
   email: string | null;
   patient_name: string;
+  patient_phone: string;
   service_name: string;
   start_min: number;
   status: string;
@@ -107,7 +108,7 @@ type DigestRow = {
 export async function buildDigests(dateISO: string): Promise<DoctorDigest[]> {
   const rows = await q<DigestRow>(
     `select d.id as doctor_id, d.name as doctor_name, d.email,
-            a.patient_name, s.name as service_name, a.start_min, a.status
+            a.patient_name, a.patient_phone, s.name as service_name, a.start_min, a.status
      from appointments a
      join doctors d on d.id = a.doctor_id
      join services s on s.id = a.service_id
@@ -135,7 +136,10 @@ export async function buildDigests(dateISO: string): Promise<DoctorDigest[]> {
   for (const digest of byDoctor.values()) {
     const lines = rows
       .filter((row) => Number(row.doctor_id) === digest.doctor_id)
-      .map((row) => `• ${formatTime(Number(row.start_min))} — ${row.patient_name} (${row.service_name})`);
+      .map(
+        (row) =>
+          `• ${formatTime(Number(row.start_min))} — ${row.patient_name} · ${row.patient_phone} · ${row.service_name}`,
+      );
     digest.text = [
       `مرحبًا ${digest.doctor_name}،`,
       '',
@@ -167,7 +171,14 @@ export async function sendDigest(dateISO: string): Promise<SendReport & { skippe
   }
 
   if (digests.length > 0) {
-    const text = ['📋 <b>مواعيد النهاردة</b>', ...digests.map((digest) => escapeHtml(digest.text))].join('\n\n');
+    const total = digests.reduce((sum, digest) => sum + digest.count, 0);
+    const doctorNames = digests.map((digest) => `${digest.doctor_name} (${digest.count})`).join('، ');
+    const text = [
+      `📋 <b>مواعيد النهاردة — ${escapeHtml(formatDateLong(dateISO))}</b>`,
+      `الإجمالي: <b>${total}</b> ميعاد · دكاترة عندهم مواعيد: ${escapeHtml(doctorNames)}`,
+      '',
+      ...digests.map((digest) => `<b>${escapeHtml(digest.doctor_name)}</b>\n${escapeHtml(digest.text)}`),
+    ].join('\n');
     const pushed = await sendTelegram(text);
     if (pushed.ok && !pushed.skipped) telegramSent = digests.length;
     telegramMessageId = pushed.messageId;
@@ -218,4 +229,89 @@ export async function notifyNewBooking(token: string): Promise<TelegramResult> {
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }
+}
+
+export type DaySummary = {
+  date: string;
+  total: number;
+  attended: number;
+  noShow: number;
+  cancelled: number;
+  pending: number;
+  perDoctor: { doctor: string; total: number; attended: number; noShow: number; cancelled: number }[];
+};
+
+/** Counts for one day, per doctor and for the clinic. */
+export async function buildDaySummary(dateISO: string): Promise<DaySummary> {
+  const rows = await q<{ doctor_name: string; status: string }>(
+    `select d.name as doctor_name, a.status
+     from appointments a
+     join doctors d on d.id = a.doctor_id
+     where a.appt_date = $1::date`,
+    [dateISO],
+  );
+
+  const summary: DaySummary = {
+    date: dateISO,
+    total: rows.length,
+    attended: 0,
+    noShow: 0,
+    cancelled: 0,
+    pending: 0,
+    perDoctor: [],
+  };
+
+  const byDoctor = new Map<string, DaySummary['perDoctor'][number]>();
+  for (const row of rows) {
+    if (!byDoctor.has(row.doctor_name)) {
+      byDoctor.set(row.doctor_name, { doctor: row.doctor_name, total: 0, attended: 0, noShow: 0, cancelled: 0 });
+    }
+    const entry = byDoctor.get(row.doctor_name)!;
+    entry.total += 1;
+
+    if (row.status === 'completed') {
+      summary.attended += 1;
+      entry.attended += 1;
+    } else if (row.status === 'no_show') {
+      summary.noShow += 1;
+      entry.noShow += 1;
+    } else if (row.status === 'cancelled') {
+      summary.cancelled += 1;
+      entry.cancelled += 1;
+    } else {
+      summary.pending += 1;
+    }
+  }
+
+  summary.perDoctor = [...byDoctor.values()].sort((a, b) => b.total - a.total);
+  return summary;
+}
+
+export function daySummaryMessage(summary: DaySummary): string {
+  const lines = [
+    `🌙 <b>ملخص اليوم — ${escapeHtml(formatDateLong(summary.date))}</b>`,
+    `إجمالي الحجوزات: <b>${summary.total}</b>`,
+    `حضروا: <b>${summary.attended}</b> · مفيش حضور: <b>${summary.noShow}</b> · ملغية: <b>${summary.cancelled}</b> · لسه مفتوحة: <b>${summary.pending}</b>`,
+  ];
+
+  if (summary.perDoctor.length > 0) {
+    lines.push('');
+    lines.push('<b>بالدكتور</b>');
+    for (const doctor of summary.perDoctor) {
+      lines.push(
+        `• ${escapeHtml(doctor.doctor)}: ${doctor.total} — حضر ${doctor.attended} · غياب ${doctor.noShow} · ملغي ${doctor.cancelled}`,
+      );
+    }
+  } else {
+    lines.push('');
+    lines.push('مفيش حجوزات في اليوم ده.');
+  }
+
+  return lines.join('\n');
+}
+
+export async function sendDaySummary(dateISO: string) {
+  const summary = await buildDaySummary(dateISO);
+  const pushed = await sendTelegram(daySummaryMessage(summary));
+  return { summary, telegram: pushed };
 }

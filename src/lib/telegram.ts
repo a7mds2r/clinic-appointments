@@ -6,7 +6,37 @@
 export type TelegramResult = { ok: boolean; skipped?: boolean; error?: string; messageId?: number };
 
 export function telegramConfigured(): boolean {
-  return Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
+  return Boolean(process.env.TELEGRAM_BOT_TOKEN);
+}
+
+/**
+ * Where clinic notifications go: the configured chat id, or the last chat that
+ * messaged the bot (recorded by the webhook), so the switch to a webhook keeps
+ * booking alerts and digests working without another env change.
+ */
+export async function resolveChatId(): Promise<string | null> {
+  const fromEnv = process.env.TELEGRAM_CHAT_ID;
+  if (fromEnv) return fromEnv;
+  try {
+    const { q1 } = await import('./db');
+    const row = await q1<{ chat_id: string }>(
+      'select chat_id from telegram_chats order by last_seen_at desc limit 1',
+    );
+    return row ? String(row.chat_id) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function rememberChat(chatId: string, name: string | null): Promise<boolean> {
+  const { q } = await import('./db');
+  const inserted = await q<{ chat_id: string }>(
+    `insert into telegram_chats (chat_id, name) values ($1, $2)
+     on conflict (chat_id) do update set name = coalesce(excluded.name, telegram_chats.name), last_seen_at = now()
+     returning chat_id, (xmax = 0) as is_new`,
+    [chatId, name],
+  );
+  return Boolean((inserted[0] as unknown as { is_new?: boolean })?.is_new);
 }
 
 export function escapeHtml(value: string): string {
@@ -16,9 +46,9 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-export async function sendTelegram(text: string): Promise<TelegramResult> {
+export async function sendTelegram(text: string, targetChatId?: string): Promise<TelegramResult> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
+  const chatId = targetChatId ?? (await resolveChatId());
   if (!token || !chatId) {
     console.log(`[telegram:console] ${text.split('\n')[0]}`);
     return { ok: true, skipped: true };

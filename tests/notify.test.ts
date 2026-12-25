@@ -9,7 +9,7 @@ process.env.PUBLIC_BASE_URL = 'https://clinic.example.com';
 delete process.env.DATABASE_URL;
 
 const { q } = await import('../src/lib/db');
-const { buildDigests, dueReminders, reminderMessage, sendDigest, sendReminders, newBookingMessage, notifyNewBooking } = await import('../src/lib/notify');
+const { buildDigests, dueReminders, reminderMessage, sendDigest, sendReminders, newBookingMessage, notifyNewBooking, buildDaySummary, daySummaryMessage } = await import('../src/lib/notify');
 const { addDaysISO, localNow } = await import('../src/lib/tz');
 
 const today = localNow().date;
@@ -181,5 +181,52 @@ describe('telegram', () => {
     const report = await sendDigest(tomorrow);
     expect(report.sent).toBe(1);
     expect(report.telegramSent).toBe(0);
+  });
+});
+
+describe('ملخص آخر اليوم', () => {
+  it('بيعدّ الحضور والغياب والإلغاء صح', async () => {
+    await addAppointment({ name: 'حضر ١', doctor: 1, status: 'completed', start: 1020 });
+    await addAppointment({ name: 'حضر ٢', doctor: 1, status: 'completed', start: 1040 });
+    await addAppointment({ name: 'غاب', doctor: 1, status: 'no_show', start: 1060 });
+    await addAppointment({ name: 'ملغي', doctor: 1, status: 'cancelled', start: 1080 });
+    await addAppointment({ name: 'لسه', doctor: 2, status: 'booked', start: 1100 });
+
+    const summary = await buildDaySummary(tomorrow);
+    expect(summary.total).toBe(5);
+    expect(summary.attended).toBe(2);
+    expect(summary.noShow).toBe(1);
+    expect(summary.cancelled).toBe(1);
+    expect(summary.pending).toBe(1);
+    expect(summary.perDoctor).toHaveLength(2);
+    expect(summary.perDoctor[0]).toMatchObject({ doctor: 'د. سارة', total: 4, attended: 2, noShow: 1, cancelled: 1 });
+  });
+
+  it('الرسالة فيها الأرقام وأسماء الدكاترة', async () => {
+    await addAppointment({ name: 'حضر', doctor: 1, status: 'completed', start: 1020 });
+    await addAppointment({ name: 'غاب', doctor: 2, status: 'no_show', start: 1080 });
+    const text = daySummaryMessage(await buildDaySummary(tomorrow));
+    expect(text).toContain('ملخص اليوم');
+    expect(text).toContain('حضروا: <b>1</b>');
+    expect(text).toContain('مفيش حضور: <b>1</b>');
+    expect(text).toContain('د. سارة');
+    expect(text).toContain('د. محمود');
+  });
+
+  it('يوم فاضي بيقول مفيش حجوزات', async () => {
+    const text = daySummaryMessage(await buildDaySummary(tomorrow));
+    expect(text).toContain('مفيش حجوزات');
+    expect(text).toContain('إجمالي الحجوزات: <b>0</b>');
+  });
+
+  it('ملخص الصبح فيه رقم تليفون كل مريض وإجمالي اليوم', async () => {
+    await addAppointment({ name: 'أحمد', doctor: 1, start: 1020 });
+    await addAppointment({ name: 'طفل', doctor: 2, start: 1080 });
+    const digests = await buildDigests(tomorrow);
+    expect(digests[0].text).toContain('01012345678');
+    const report = await sendDigest(tomorrow);
+    expect(report.total).toBe(2);
+    expect(report.sent).toBe(1);
+    expect(report.skippedNoEmail).toBe(1);
   });
 });
