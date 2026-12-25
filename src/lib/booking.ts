@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
-import { q, q1 } from './db';
+import { q, q1, withTx } from './db';
+import { auditIn } from './audit';
+import type { Actor, SlotChoice } from './panel';
+import type { Appointment } from './data';
 import {
   doctorOffersService,
+  getAppointmentById,
   getRanges,
   getService,
   getDoctor,
@@ -108,12 +112,27 @@ export async function createAppointment(input: BookingInput): Promise<BookingRes
 
   const token = newToken();
   try {
-    await q(
-      `insert into appointments
-         (doctor_id, service_id, appt_date, start_min, end_min, patient_name, patient_phone, patient_email, notes, token)
-       values ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10)`,
-      [doctor.id, service.id, input.date, start, start + settings.slot_minutes, name, phone, email, notes, token],
-    );
+    await withTx(async (tx) => {
+      const rows = await tx.query<{ id: number }>(
+        `insert into appointments
+           (doctor_id, service_id, appt_date, start_min, end_min, patient_name, patient_phone, patient_email, notes, token)
+         values ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10)
+         returning id`,
+        [doctor.id, service.id, input.date, start, start + settings.slot_minutes, name, phone, email, notes, token],
+      );
+      const id = Number(rows[0]?.id ?? 0);
+      if (id) {
+        await auditIn(tx, {
+          appointmentId: id,
+          ref: bookingRef(token),
+          action: 'booked',
+          toStatus: 'booked',
+          toDate: input.date,
+          toStart: start,
+          actor: { kind: 'site', name: 'الموقع' },
+        });
+      }
+    });
   } catch (error) {
     const code = (error as { code?: string }).code;
     if (code === '23505') return { ok: false, error: 'conflict' };
@@ -138,12 +157,26 @@ export async function cancelAppointment(token: string, reason?: string | null): 
   if (diffDays(localNow().date, row.appt_date) < 0) return { ok: false, error: 'past' };
 
   const cleanReason = (reason ?? '').trim().slice(0, 200) || null;
-  await q(
-    `update appointments
-     set status = 'cancelled', cancel_reason = coalesce($2, cancel_reason), updated_at = now()
-     where id = $1 and status in ('booked', 'confirmed')`,
-    [row.id, cleanReason],
-  );
+  await withTx(async (tx) => {
+    const updated = await tx.query<{ id: number }>(
+      `update appointments
+       set status = 'cancelled', cancel_reason = coalesce($2, cancel_reason), updated_at = now()
+       where id = $1 and status in ('booked', 'confirmed')
+       returning id`,
+      [row.id, cleanReason],
+    );
+    if (!updated.length) return;
+    await auditIn(tx, {
+      appointmentId: row.id,
+      action: 'cancel',
+      fromStatus: row.status,
+      toStatus: 'cancelled',
+      fromDate: row.appt_date,
+      toDate: row.appt_date,
+      reason: cleanReason,
+      actor: { kind: 'site', name: 'الموقع' },
+    });
+  });
   return { ok: true, already: false };
 }
 
@@ -157,24 +190,83 @@ const NEXT_STATUS: Record<StaffAction, string> = {
   reopen: 'booked',
 };
 
+export type StaffOutcome =
+  | { ok: true; appointment: Appointment; previous: { status: string; date: string; startMin: number } }
+  | { ok: false; error: 'notfound' | 'closed' | 'unchanged' | 'write_failed'; appointment?: Appointment };
+
+/**
+ * The one path a staff action takes, whether it came from the site or from the
+ * Telegram panel: check the current state, write it, log it, all in one
+ * transaction. A failure never looks like success.
+ */
+export async function runStaffAction(
+  id: number,
+  action: StaffAction,
+  options: { reason?: string | null; actor?: Actor | null } = {},
+): Promise<StaffOutcome> {
+  const status = NEXT_STATUS[action];
+  if (!status) return { ok: false, error: 'unchanged' };
+  const cleanReason = (options.reason ?? '').trim().slice(0, 200) || null;
+
+  try {
+    const current = await getAppointmentById(Number(id));
+    if (!current) return { ok: false, error: 'notfound' };
+    if (current.status === status) return { ok: false, error: 'unchanged', appointment: current };
+    if (['cancelled', 'completed', 'no_show'].includes(current.status)) {
+      return { ok: false, error: 'closed', appointment: current };
+    }
+
+    await withTx(async (tx) => {
+      const rows = await tx.query<{ id: number }>(
+        `update appointments
+         set status = $2,
+             cancel_reason = case when $2 = 'cancelled' then coalesce($3, cancel_reason) else cancel_reason end,
+             updated_at = now()
+         where id = $1 and status = $4
+         returning id`,
+        [current.id, status, cleanReason, current.status],
+      );
+      if (!rows.length) throw new Error('conflict');
+      await auditIn(tx, {
+        appointmentId: current.id,
+        ref: bookingRef(current.token),
+        action: action === 'confirm' ? 'confirm' : action === 'cancel' ? 'cancel' : 'status',
+        fromStatus: current.status,
+        toStatus: status,
+        fromDate: current.appt_date,
+        fromStart: Number(current.start_min),
+        toDate: current.appt_date,
+        toStart: Number(current.start_min),
+        reason: cleanReason,
+        actor: options.actor ?? { kind: 'system' },
+      });
+    });
+
+    const updated = await getAppointmentById(Number(id));
+    if (!updated) return { ok: false, error: 'notfound' };
+    return {
+      ok: true,
+      appointment: updated,
+      previous: { status: current.status, date: current.appt_date, startMin: Number(current.start_min) },
+    };
+  } catch (error) {
+    if ((error as Error).message === 'conflict') {
+      const latest = await getAppointmentById(Number(id)).catch(() => null);
+      if (!latest) return { ok: false, error: 'notfound' };
+      return { ok: false, error: latest.status === status ? 'unchanged' : 'closed', appointment: latest };
+    }
+    return { ok: false, error: 'write_failed' };
+  }
+}
+
+/** Site-side helper: same path, boolean answer. */
 export async function applyStaffAction(
   id: number,
   action: StaffAction,
   reason?: string | null,
 ): Promise<boolean> {
-  const status = NEXT_STATUS[action];
-  if (!status) return false;
-  const cleanReason = (reason ?? '').trim().slice(0, 200) || null;
-  const rows = await q<{ id: number }>(
-    `update appointments
-     set status = $2,
-         cancel_reason = case when $2 = 'cancelled' then coalesce($3, cancel_reason) else cancel_reason end,
-         updated_at = now()
-     where id = $1
-     returning id`,
-    [id, status, cleanReason],
-  );
-  return rows.length > 0;
+  const result = await runStaffAction(id, action, { reason, actor: { kind: 'site', name: 'الموقع' } });
+  return result.ok;
 }
 
 /** Free slots for one doctor on one day, ready for the booking screen. */
@@ -189,19 +281,17 @@ export async function freeSlots(doctorId: number, dateISO: string) {
 
 export type PostponeResult =
   | { ok: true; date: string; startMin: number }
-  | { ok: false; error: 'notfound' | 'closed' | 'full' };
+  | { ok: false; error: 'notfound' | 'closed' | 'full' | 'busy' | 'past' | 'write_failed' };
 
 /**
- * Moves an appointment to the next free slot for the same doctor:
- * later the same day first, then the following days inside the booking window.
+ * The slots the panel may offer for a postpone: real free slots from the
+ * database only, never a made-up grid.
  */
-export async function postponeAppointment(id: number): Promise<PostponeResult> {
-  const { getAppointmentById, getWeekRanges, getTakenInRange } = await import('./data');
+export async function freeSlotsForPostpone(id: number, limit = 6): Promise<SlotChoice[]> {
+  const { getWeekRanges, getTakenInRange } = await import('./data');
   const appointment = await getAppointmentById(Number(id));
-  if (!appointment) return { ok: false, error: 'notfound' };
-  if (['cancelled', 'completed', 'no_show'].includes(appointment.status)) {
-    return { ok: false, error: 'closed' };
-  }
+  if (!appointment) return [];
+  if (['cancelled', 'completed', 'no_show'].includes(appointment.status)) return [];
 
   const settings = await getSettings();
   const week = await getWeekRanges(Number(appointment.doctor_id));
@@ -210,29 +300,110 @@ export async function postponeAppointment(id: number): Promise<PostponeResult> {
   const lastDate = addDaysISO(now.date, settings.booking_window_days);
   const taken = await getTakenInRange(Number(appointment.doctor_id), startDate, lastDate);
 
-  for (let offset = 0; offset <= settings.booking_window_days; offset += 1) {
+  const out: SlotChoice[] = [];
+  for (let offset = 0; offset <= settings.booking_window_days && out.length < limit; offset += 1) {
     const date = addDaysISO(startDate, offset);
     if (date > lastDate) break;
     const ranges = week[weekdayOfISO(date)] ?? [];
     if (!ranges.length) continue;
-
     const from =
       date === appointment.appt_date
         ? Number(appointment.start_min) + settings.slot_minutes
         : minStartFor(date, settings.lead_minutes, now);
-    const free = slotsForDay(ranges, settings.slot_minutes, taken[date] ?? [], from);
-    const slot = free[0];
-    if (!slot) continue;
+    for (const slot of slotsForDay(ranges, settings.slot_minutes, taken[date] ?? [], from)) {
+      out.push({ date, startMin: slot.start_min });
+      if (out.length >= limit) break;
+    }
+  }
+  return out;
+}
 
-    await q(
-      `update appointments
-       set appt_date = $2::date, start_min = $3, end_min = $4, updated_at = now(),
-           reminder_sent_at = null, status = case when status = 'confirmed' then 'confirmed' else 'booked' end
-       where id = $1`,
-      [appointment.id, date, slot.start_min, slot.start_min + settings.slot_minutes],
-    );
-    return { ok: true, date, startMin: slot.start_min };
+export type MoveResult =
+  | { ok: true; appointment: Appointment; previous: { date: string; startMin: number } }
+  | { ok: false; error: 'notfound' | 'closed' | 'busy' | 'past' | 'write_failed'; appointment?: Appointment };
+
+/**
+ * Moves one booking to a chosen slot. The old slot is released and the new one
+ * taken inside one transaction, with the appointment row locked, so two people
+ * cannot end up in the same slot.
+ */
+export async function moveAppointment(
+  id: number,
+  dateISO: string,
+  startMin: number,
+  options: { actor?: Actor | null } = {},
+): Promise<MoveResult> {
+  const start = Number(startMin);
+  if (!isISODate(dateISO) || !Number.isInteger(start) || start < 0 || start > 24 * 60) {
+    return { ok: false, error: 'notfound' };
   }
 
-  return { ok: false, error: 'full' };
+  try {
+    const current = await getAppointmentById(Number(id));
+    if (!current) return { ok: false, error: 'notfound' };
+    if (['cancelled', 'completed', 'no_show'].includes(current.status)) {
+      return { ok: false, error: 'closed', appointment: current };
+    }
+    if (diffDays(localNow().date, dateISO) < 0) return { ok: false, error: 'past', appointment: current };
+
+    const settings = await getSettings();
+    const moved = await withTx(async (tx) => {
+      const locked = await tx.query<{ id: number }>(`select id from appointments where id = $1 for update`, [current.id]);
+      if (!locked.length) return { busy: false, gone: true };
+      const clash = await tx.query<{ id: number }>(
+        `select id from appointments
+         where doctor_id = $1 and appt_date = $2::date and start_min = $3
+           and status <> 'cancelled' and id <> $4`,
+        [current.doctor_id, dateISO, start, current.id],
+      );
+      if (clash.length) return { busy: true, gone: false };
+
+      const nextStatus = current.status === 'confirmed' ? 'confirmed' : 'booked';
+      await tx.query(
+        `update appointments
+         set appt_date = $2::date, start_min = $3, end_min = $4, status = $5,
+             reminder_sent_at = null, updated_at = now()
+         where id = $1`,
+        [current.id, dateISO, start, start + settings.slot_minutes, nextStatus],
+      );
+      await auditIn(tx, {
+        appointmentId: current.id,
+        ref: bookingRef(current.token),
+        action: 'postpone',
+        fromStatus: current.status,
+        toStatus: nextStatus,
+        fromDate: current.appt_date,
+        fromStart: Number(current.start_min),
+        toDate: dateISO,
+        toStart: start,
+        actor: options.actor ?? { kind: 'system' },
+      });
+      return { busy: false, gone: false };
+    });
+
+    if (moved.gone) return { ok: false, error: 'notfound' };
+    if (moved.busy) return { ok: false, error: 'busy', appointment: current };
+
+    const updated = await getAppointmentById(Number(id));
+    if (!updated) return { ok: false, error: 'notfound' };
+    return { ok: true, appointment: updated, previous: { date: current.appt_date, startMin: Number(current.start_min) } };
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') return { ok: false, error: 'busy' };
+    return { ok: false, error: 'write_failed' };
+  }
+}
+
+/** Next free slot, one tap: kept for the simple "just move it" path. */
+export async function postponeAppointment(id: number): Promise<PostponeResult> {
+  const slots = await freeSlotsForPostpone(id, 1);
+  const slot = slots[0];
+  if (!slot) {
+    const appointment = await getAppointmentById(Number(id));
+    if (!appointment) return { ok: false, error: 'notfound' };
+    if (['cancelled', 'completed', 'no_show'].includes(appointment.status)) return { ok: false, error: 'closed' };
+    return { ok: false, error: 'full' };
+  }
+  const result = await moveAppointment(Number(id), slot.date, slot.startMin);
+  if (result.ok) return { ok: true, date: slot.date, startMin: slot.startMin };
+  return { ok: false, error: result.error === 'busy' ? 'busy' : result.error === 'write_failed' ? 'write_failed' : result.error };
 }

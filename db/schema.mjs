@@ -99,3 +99,28 @@ create table if not exists telegram_chats (
   last_seen_at timestamptz not null default now()
 );
 `;
+
+export const PANEL_SQL = `
+create table if not exists appointment_events (
+  id serial primary key,
+  appointment_id integer not null,
+  booking_ref text,
+  action text not null,
+  from_status text,
+  to_status text,
+  from_date date,
+  from_start integer,
+  to_date date,
+  to_start integer,
+  reason text,
+  actor_kind text not null default 'system',
+  actor_chat_id text,
+  actor_name text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists appointment_events_appt_idx
+  on appointment_events (appointment_id, created_at desc);
+`;
+
+export const SCHEMA_SQL_PANEL = SCHEMA_SQL_FULL + PANEL_SQL;

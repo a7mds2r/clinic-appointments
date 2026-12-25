@@ -68,3 +68,18 @@ export function formatDateShort(dateISO: string): string {
 export function weekdayName(weekday: number): string {
   return AR_WEEKDAYS[weekday] ?? '';
 }
+
+/** A stored timestamp (ISO) as clinic wall-clock time, e.g. ١١:٢٠ م. */
+export function formatClockISO(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  return formatTime((hour % 24) * 60 + minute);
+}

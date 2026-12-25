@@ -1,7 +1,16 @@
 import { NextResponse } from 'next/server';
 import { greetingMessage, greetingName } from '@/lib/greeting';
-import { clinicChatId, answerCallback, editMessage, rememberChat, sendTelegram } from '@/lib/telegram';
-import { applyStaffAction, postponeAppointment } from '@/lib/booking';
+import { clinicChatId, answerCallback, editMessage, rememberChat, sendTelegram, type TelegramResult } from '@/lib/telegram';
+import { freeSlotsForPostpone, moveAppointment, runStaffAction } from '@/lib/booking';
+import {
+  appointmentMessage,
+  panelButtons,
+  postponeView,
+  type Actor,
+  type PanelEvent,
+  type SlotChoice,
+} from '@/lib/panel';
+import { getAppointmentById, getSettings, STATUS_LABEL } from '@/lib/data';
 import { formatDateLong, formatTime } from '@/lib/tz';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +24,7 @@ type TelegramUpdate = {
   callback_query?: {
     id: string;
     data?: string;
+    from?: { id?: number | string; first_name?: string };
     message?: {
       chat?: { id?: number | string };
       message_id?: number;
@@ -23,11 +33,17 @@ type TelegramUpdate = {
   };
 };
 
+/** What the doctor sees when the site did not confirm the write. */
+const NOT_RECORDED = '⚠️ التعديل متسجلش في الموقع، جرّب تاني';
+
 function authorized(request: Request): boolean {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
   if (!secret) return true;
   return request.headers.get('x-telegram-bot-api-secret-token') === secret;
 }
+
+const editedOk = (result: TelegramResult): boolean =>
+  result.ok || /not modified/i.test(result.error ?? '');
 
 async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
   const query = update.callback_query!;
@@ -41,45 +57,229 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
     return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   }
 
-  const [tag, action, rawId] = String(query.data ?? '').split(':');
-  const id = Number(rawId);
-  if (tag !== 'a' || !Number.isInteger(id)) {
+  const parts = String(query.data ?? '').split(':');
+  const messageId = Number(query.message?.message_id ?? 0);
+  const actor: Actor = { kind: 'doctor', chatId, name: query.from?.first_name ?? null };
+  const settings = await getSettings();
+
+  /* ------------------------------------------------ p:<id>:<date>:<start> */
+  if (parts[0] === 'p') {
+    const id = Number(parts[1]);
+    const date = parts[2];
+    const start = Number(parts[3]);
+    if (!Number.isInteger(id) || !date || !Number.isInteger(start)) {
+      await answerCallback(query.id, 'طلب غير مفهوم');
+      return NextResponse.json({ ok: false, error: 'bad payload' }, { status: 400 });
+    }
+
+    const result = await moveAppointment(id, date, start, { actor }).catch(() => ({
+      ok: false as const,
+      error: 'write_failed' as const,
+    }));
+
+    if (!result.ok) {
+      if (result.error === 'busy') {
+        const appointment = await getAppointmentById(id).catch(() => null);
+        const slots = await freeSlotsForPostpone(id, 6).catch(() => [] as SlotChoice[]);
+        if (appointment && slots.length && messageId) {
+          await editMessage(
+            chatId,
+            messageId,
+            postponeView(appointment, slots, settings.name),
+            panelButtons(appointment, { slots }),
+          );
+        }
+        await answerCallback(query.id, 'الميعاد ده اتحجز في نفس اللحظة. اختار ميعاد تاني', { alert: true });
+        return NextResponse.json({ ok: false, error: 'busy', appointmentId: id });
+      }
+      if (result.error === 'write_failed') {
+        await answerCallback(query.id, NOT_RECORDED, { alert: true });
+        return NextResponse.json({ ok: false, error: 'write_failed' });
+      }
+      if (result.error === 'closed' || result.error === 'past') {
+        const appointment = result.appointment ?? (await getAppointmentById(id).catch(() => null));
+        if (appointment && messageId) {
+          await editMessage(
+            chatId,
+            messageId,
+            appointmentMessage(appointment, { event: 'sync', clinicName: settings.name }),
+            panelButtons(appointment, { clinicName: settings.name }),
+          );
+        }
+        await answerCallback(
+          query.id,
+          `الحالة في الموقع: ${STATUS_LABEL[appointment?.status ?? 'cancelled']} — مش هينفع يتأجل`,
+          { alert: true },
+        );
+        return NextResponse.json({ ok: false, error: result.error, status: appointment?.status ?? null });
+      }
+      await answerCallback(query.id, 'الحجز مش موجود', { alert: true });
+      return NextResponse.json({ ok: false, error: 'notfound' }, { status: 200 });
+    }
+
+    const at = new Date().toISOString();
+    const edit = messageId
+      ? await editMessage(
+          chatId,
+          messageId,
+          appointmentMessage(result.appointment, {
+            event: 'postpone',
+            actor,
+            at,
+            clinicName: settings.name,
+            previous: result.previous,
+          }),
+          panelButtons(result.appointment, { clinicName: settings.name }),
+        )
+      : { ok: true, skipped: true };
+
+    await answerCallback(
+      query.id,
+      `اتأجل لـ ${formatDateLong(result.appointment.appt_date)} ${formatTime(Number(result.appointment.start_min))}`,
+    );
+    return NextResponse.json({
+      ok: true,
+      action: 'postpone',
+      appointmentId: id,
+      date: result.appointment.appt_date,
+      start: Number(result.appointment.start_min),
+      status: result.appointment.status,
+      edited: editedOk(edit),
+      editError: edit.error ?? null,
+    });
+  }
+
+  /* --------------------------------------------------- a:<action>:<id> */
+  const action = parts[1];
+  const id = Number(parts[2]);
+  if (parts[0] !== 'a' || !Number.isInteger(id)) {
     await answerCallback(query.id, 'طلب غير مفهوم');
     return NextResponse.json({ ok: false, error: 'bad payload' }, { status: 400 });
   }
 
-  let reply = '';
-  let line = '';
-
-  if (action === 'confirm') {
-    const done = await applyStaffAction(id, 'confirm');
-    reply = done ? 'تم تأكيد الحجز' : 'الحجز مش موجود';
-    line = done ? '✅ <b>اتأكد</b>' : '⚠️ الحجز مش موجود';
-  } else if (action === 'cancel') {
-    const done = await applyStaffAction(id, 'cancel', 'إلغاء من تليجرام');
-    reply = done ? 'تم إلغاء الحجز' : 'الحجز مش موجود';
-    line = done ? '✖️ <b>اتلغى</b> · الميعاد رجع متاح لغيره' : '⚠️ الحجز مش موجود';
-  } else if (action === 'postpone') {
-    const moved = await postponeAppointment(id);
-    if (moved.ok) {
-      reply = `اتأجل لـ ${formatDateLong(moved.date)} ${formatTime(moved.startMin)}`;
-      line = `⏭ <b>اتأجل لـ ${formatDateLong(moved.date)} — ${formatTime(moved.startMin)}</b>`;
-    } else {
-      reply = moved.error === 'full' ? 'مفيش ميعاد فاضي قريب' : 'مينفعش يتأجل';
-      line = `⚠️ ${reply}`;
+  if (action === 'refresh') {
+    const appointment = await getAppointmentById(id).catch(() => null);
+    if (!appointment) {
+      await answerCallback(query.id, 'الحجز مش موجود', { alert: true });
+      return NextResponse.json({ ok: false, error: 'notfound' });
     }
-  } else {
-    reply = 'طلب غير مفهوم';
-    line = '⚠️ طلب غير مفهوم';
+    if (messageId) {
+      await editMessage(
+        chatId,
+        messageId,
+        appointmentMessage(appointment, { event: 'sync', clinicName: settings.name }),
+        panelButtons(appointment, { clinicName: settings.name }),
+      );
+    }
+    await answerCallback(query.id, `الحالة في الموقع: ${STATUS_LABEL[appointment.status]}`);
+    return NextResponse.json({ ok: true, action: 'refresh', appointmentId: id, status: appointment.status });
   }
 
-  await answerCallback(query.id, reply);
-
-  if (query.message?.message_id && query.message.text) {
-    await editMessage(chatId, query.message.message_id, `${query.message.text}\n\n${line}`);
+  if (action === 'postpone') {
+    let appointment = null;
+    let slots: SlotChoice[] = [];
+    try {
+      appointment = await getAppointmentById(id);
+      slots = await freeSlotsForPostpone(id, 6);
+    } catch {
+      await answerCallback(query.id, NOT_RECORDED, { alert: true });
+      return NextResponse.json({ ok: false, error: 'write_failed' });
+    }
+    if (!appointment) {
+      await answerCallback(query.id, 'الحجز مش موجود', { alert: true });
+      return NextResponse.json({ ok: false, error: 'notfound' });
+    }
+    if (!slots.length) {
+      await answerCallback(query.id, 'مفيش مواعيد فاضية قريبة — كلم العيادة', { alert: true });
+      return NextResponse.json({ ok: false, error: 'full', appointmentId: id });
+    }
+    const edit = messageId
+      ? await editMessage(
+          chatId,
+          messageId,
+          postponeView(appointment, slots, settings.name),
+          panelButtons(appointment, { slots }),
+        )
+      : { ok: true, skipped: true };
+    await answerCallback(query.id, 'اختار الميعاد الجديد من المواعيد الفاضية');
+    return NextResponse.json({
+      ok: true,
+      action: 'postpone-slots',
+      appointmentId: id,
+      slots,
+      edited: editedOk(edit),
+    });
   }
 
-  return NextResponse.json({ ok: true, action, appointmentId: id, reply });
+  if (action === 'confirm' || action === 'cancel') {
+    const result = await runStaffAction(id, action, {
+      reason: action === 'cancel' ? 'إلغاء من تليجرام' : null,
+      actor,
+    }).catch(() => ({ ok: false as const, error: 'write_failed' as const }));
+
+    if (!result.ok) {
+      if (result.error === 'write_failed') {
+        // The site never confirmed the write: the message stays as it was.
+        await answerCallback(query.id, NOT_RECORDED, { alert: true });
+        return NextResponse.json({ ok: false, error: 'write_failed', appointmentId: id });
+      }
+      if (result.error === 'notfound') {
+        await answerCallback(query.id, 'الحجز مش موجود', { alert: true });
+        return NextResponse.json({ ok: false, error: 'notfound' });
+      }
+      // Already moved on the site: tell him the current state and resync the message.
+      const appointment = result.appointment;
+      let edited = false;
+      if (appointment && messageId) {
+        const edit = await editMessage(
+          chatId,
+          messageId,
+          appointmentMessage(appointment, { event: 'sync', clinicName: settings.name }),
+          panelButtons(appointment, { clinicName: settings.name }),
+        );
+        edited = editedOk(edit);
+      }
+      await answerCallback(
+        query.id,
+        `الحجز في الموقع: ${STATUS_LABEL[appointment?.status ?? 'booked']} — مفيش تغيير`,
+        { alert: true },
+      );
+      return NextResponse.json({
+        ok: false,
+        error: result.error,
+        appointmentId: id,
+        status: appointment?.status ?? null,
+        edited,
+      });
+    }
+
+    const at = new Date().toISOString();
+    const event: PanelEvent = action === 'confirm' ? 'confirm' : 'cancel';
+    const edit = messageId
+      ? await editMessage(
+          chatId,
+          messageId,
+          appointmentMessage(result.appointment, { event, actor, at, clinicName: settings.name }),
+          panelButtons(result.appointment, { clinicName: settings.name }),
+        )
+      : { ok: true, skipped: true };
+
+    await answerCallback(
+      query.id,
+      action === 'confirm' ? 'تم التأكيد في الموقع' : 'تم الإلغاء في الموقع — الميعاد رجع متاح',
+    );
+    return NextResponse.json({
+      ok: true,
+      action,
+      appointmentId: id,
+      status: result.appointment.status,
+      edited: editedOk(edit),
+      editError: edit.error ?? null,
+    });
+  }
+
+  await answerCallback(query.id, 'طلب غير مفهوم');
+  return NextResponse.json({ ok: false, error: 'bad payload' }, { status: 400 });
 }
 
 /** Telegram calls this when someone messages the bot or taps a button. */

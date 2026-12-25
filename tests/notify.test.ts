@@ -207,7 +207,7 @@ describe('ملخص آخر اليوم', () => {
     await addAppointment({ name: 'حضر', doctor: 1, status: 'completed', start: 1020 });
     await addAppointment({ name: 'غاب', doctor: 2, status: 'no_show', start: 1080 });
     const text = daySummaryMessage(await buildDaySummary(tomorrow));
-    expect(text).toContain('ملخص النهاردة');
+    expect(text).toContain('ملخص اليوم');
     expect(text).toContain('1 حضروا');
     expect(text).toContain('مفيش حضور: 1');
     expect(text).toContain('د. سارة');

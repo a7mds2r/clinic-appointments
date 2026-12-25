@@ -1,7 +1,13 @@
 import { q } from './db';
 import { sendMail, type MailResult } from './mail';
 import { escapeHtml, sendTelegram, type InlineButton, type TelegramResult } from './telegram';
-import { getAppointmentByToken } from './data';
+import {
+  appointmentMessage,
+  digestMessage,
+  panelButtons,
+  type PanelAppointment,
+} from './panel';
+import { getAppointmentByToken, getSettings } from './data';
 import { whatsappNumber } from './phone';
 import { formatDateLong, formatTime } from './tz';
 
@@ -91,45 +97,33 @@ export async function sendReminders(dateISO: string): Promise<SendReport> {
 
 /* -------------------------------------------------------------- new booking */
 
-export type NotifyAppointment = {
-  id: number;
-  patient_name: string;
-  patient_phone: string;
-  service_name: string;
-  doctor_name: string;
-  appt_date: string;
-  start_min: number;
-  token: string;
-};
+export type NotifyAppointment = PanelAppointment;
 
 /** One line with the two facts that matter, then the details. */
 export function newBookingMessage(appointment: NotifyAppointment): string {
-  const when = `${formatDateLong(appointment.appt_date)} ${formatTime(Number(appointment.start_min))}`;
-  return [
-    `🩺 <b>حجز جديد — ${escapeHtml(appointment.patient_name)}، ${escapeHtml(when)}</b>`,
-    `${escapeHtml(appointment.service_name)} · ${escapeHtml(appointment.doctor_name)} · ${escapeHtml(appointment.patient_phone)}`,
-    `رقم ${escapeHtml(ref(appointment.token))}`,
-  ].join('\n');
+  return appointmentMessage(appointment, { event: 'new' });
 }
 
 /** Buttons carry only the numeric id: nothing a stranger could read. */
-export function bookingButtons(appointment: NotifyAppointment): InlineButton[][] {
-  return [
-    [
-      { text: '✅ تأكيد', callback_data: `a:confirm:${appointment.id}` },
-      { text: '⏭ تأجيل', callback_data: `a:postpone:${appointment.id}` },
-      { text: '✖️ إلغاء', callback_data: `a:cancel:${appointment.id}` },
-    ],
-    [{ text: '💬 واتساب للمريض', url: `https://wa.me/${whatsappNumber(appointment.patient_phone)}` }],
-  ];
+export function bookingButtons(appointment: NotifyAppointment, clinicName?: string | null): InlineButton[][] {
+  return panelButtons(appointment, { clinicName });
 }
 
 export async function notifyNewBooking(token: string): Promise<TelegramResult> {
   try {
     const appointment = await getAppointmentByToken(token);
     if (!appointment) return { ok: false, error: 'appointment not found' };
-    const payload = { ...appointment, id: Number(appointment.id), start_min: Number(appointment.start_min) };
-    return await sendTelegram(newBookingMessage(payload), undefined, bookingButtons(payload));
+    const payload: NotifyAppointment = {
+      ...appointment,
+      id: Number(appointment.id),
+      start_min: Number(appointment.start_min),
+    };
+    const settings = await getSettings();
+    return await sendTelegram(
+      newBookingMessage(payload),
+      undefined,
+      bookingButtons(payload, settings.name),
+    );
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }
@@ -229,17 +223,19 @@ export async function sendDigest(
 
   if (digests.length > 0) {
     const total = digests.reduce((sum, digest) => sum + digest.count, 0);
-    const names = digests.map((digest) => `${digest.doctor_name} (${digest.count})`).join('، ');
     const lines = [
-      `📋 <b>مواعيد النهاردة — ${escapeHtml(formatDateLong(dateISO))} · ${total} حجز</b>`,
-      escapeHtml(names),
+      digestMessage(
+        dateISO,
+        digests.map((digest) => ({ name: digest.doctor_name, count: digest.count })),
+        total,
+      ),
     ];
     for (const digest of digests) {
       lines.push('');
       lines.push(`<b>${escapeHtml(digest.doctor_name)}</b>`);
       for (const row of digest.rows) {
         lines.push(
-          `• ${escapeHtml(formatTime(row.start_min))} — ${escapeHtml(row.patient_name)} · ${escapeHtml(row.patient_phone)} · ${escapeHtml(row.service_name)}`,
+          `• ${escapeHtml(formatTime(Number(row.start_min)))} — ${escapeHtml(row.patient_name)} · <code>${escapeHtml(row.patient_phone)}</code> · ${escapeHtml(row.service_name)}`,
         );
       }
     }
@@ -264,7 +260,7 @@ export async function sendDigest(
 
   return {
     date: dateISO,
-    total: digests.length,
+    total: digests.reduce((sum, digest) => sum + digest.count, 0),
     sent: items.filter((item) => item.ok).length,
     failed: items.filter((item) => !item.ok).length,
     skippedNoEmail,
@@ -333,7 +329,7 @@ export async function buildDaySummary(dateISO: string): Promise<DaySummary> {
 
 export function daySummaryMessage(summary: DaySummary): string {
   const lines = [
-    `🌙 <b>ملخص النهاردة — ${summary.total} حجز، ${summary.attended} حضروا، ${summary.cancelled} ملغي</b>`,
+    `📋 <b>ملخص اليوم — ${summary.total} حجز، ${summary.attended} حضروا، ${summary.cancelled} ملغي</b>`,
     `مفيش حضور: ${summary.noShow} · لسه مفتوحة: ${summary.pending} · ${escapeHtml(formatDateLong(summary.date))}`,
   ];
   for (const doctor of summary.perDoctor) {

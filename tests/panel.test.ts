@@ -9,7 +9,10 @@ delete process.env.TELEGRAM_BOT_TOKEN;
 delete process.env.TELEGRAM_CHAT_ID;
 
 const { q, q1 } = await import('../src/lib/db');
-const { createAppointment, postponeAppointment, applyStaffAction } = await import('../src/lib/booking');
+const { createAppointment, postponeAppointment, applyStaffAction, runStaffAction, moveAppointment, freeSlotsForPostpone } =
+  await import('../src/lib/booking');
+const { appointmentHistory } = await import('../src/lib/audit');
+const { panelButtons } = await import('../src/lib/panel');
 const { checkBookingLimits, recordBookingAttempt } = await import('../src/lib/limits');
 const { bookingButtons, newBookingMessage } = await import('../src/lib/notify');
 const { addDaysISO, localNow, weekdayOfISO } = await import('../src/lib/tz');
@@ -31,6 +34,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await q('delete from appointments');
   await q('delete from booking_attempts');
+  await q('delete from appointment_events');
 });
 
 describe('تأجيل الميعاد', () => {
@@ -82,40 +86,166 @@ describe('حدود الحجز', () => {
   });
 });
 
-describe('أزرار الإشعار', () => {
+describe('رسالة الإشعار', () => {
+  const appt = {
+    id: 42,
+    patient_name: 'أحمد <السيد>',
+    patient_phone: '01098765432',
+    service_name: 'كشف أسنان',
+    doctor_name: 'د. سارة',
+    appt_date: openDate,
+    start_min: 1020,
+    token: 'abcdef123456',
+  };
+
   it('الأزرار فيها id بس ومفيش أي بيانات شخصية', () => {
-    const buttons = bookingButtons({
-      id: 42,
-      patient_name: 'أحمد',
-      patient_phone: '01012345678',
-      service_name: 'كشف',
-      doctor_name: 'د. سارة',
-      appt_date: openDate,
-      start_min: 1020,
-      token: 'abcdef123456',
-    });
+    const buttons = bookingButtons(appt);
     const callbacks = buttons.flat().filter((b) => b.callback_data).map((b) => b.callback_data!);
     expect(callbacks).toEqual(['a:confirm:42', 'a:postpone:42', 'a:cancel:42']);
     for (const data of callbacks) {
-      expect(data).not.toContain('01012345678');
+      expect(data).not.toContain('01098765432');
       expect(data).not.toContain('أحمد');
       expect(data.length).toBeLessThan(64);
     }
   });
 
-  it('السطر الأول فيه الاسم والوقت', () => {
-    const text = newBookingMessage({
-      id: 1,
-      patient_name: 'أحمد السيد',
-      patient_phone: '01098765432',
-      service_name: 'كشف أسنان',
-      doctor_name: 'د. سارة',
-      appt_date: openDate,
-      start_min: 1020,
-      token: 'abcdef123456',
+  it('السطر الأول فيه نوع الحدث واليوم والساعة، والتاني فيه الاسم والخدمة', () => {
+    const text = newBookingMessage(appt);
+    const [first, second] = text.split('\n');
+    expect(first).toContain('🟢 حجز جديد');
+    expect(first).toContain('5:00 م');
+    expect(second).toContain('أحمد &lt;السيد&gt;');
+    expect(second).toContain('كشف أسنان');
+  });
+
+  it('الموبايل ورقم الحجز بين <code> عشان يتنسخوا بلمسة', () => {
+    const text = newBookingMessage(appt);
+    expect(text).toContain('<code>01098765432</code>');
+    expect(text).toContain('<code>ABCDEF</code>');
+  });
+
+  it('ملاحظة المريض بتظهر في blockquote، ولو مفيش ملاحظة الجزء ده بيختفي', () => {
+    expect(newBookingMessage(appt)).not.toContain('<blockquote>');
+    const withNote = newBookingMessage({ ...appt, notes: 'بياكل دوا ضغط' });
+    expect(withNote).toContain('<blockquote>');
+    expect(withNote).toContain('بياكل دوا ضغط');
+  });
+
+  it('بعد التأكيد بيختفي زر التأكيد ويفضل تأجيل وإلغاء وواتساب', () => {
+    const buttons = panelButtons({ ...appt, status: 'confirmed' });
+    const callbacks = buttons.flat().filter((b) => b.callback_data).map((b) => b.callback_data!);
+    expect(callbacks).toEqual(['a:postpone:42', 'a:cancel:42']);
+    expect(buttons.flat().some((b) => b.url?.includes('wa.me'))).toBe(true);
+  });
+
+  it('الحجز الملغي مالوش أزرار تحكم، بس واتساب برسالة جاهزة', () => {
+    const buttons = panelButtons({ ...appt, status: 'cancelled' });
+    const callbacks = buttons.flat().filter((b) => b.callback_data).map((b) => b.callback_data!);
+    expect(callbacks).toEqual(['a:refresh:42']);
+    const url = buttons.flat().find((b) => b.url)?.url ?? '';
+    expect(url).toContain('https://wa.me/201098765432?text=');
+    expect(decodeURIComponent(url)).toContain('اتلغى');
+  });
+
+  it('التأجيل بيعرض أزرار المواعيد الحقيقية الفاضية', async () => {
+    const booked = await createAppointment(base);
+    if (!booked.ok) throw new Error('booking failed');
+    const row = await q1<{ id: number }>('select id from appointments where token = $1', [booked.token]);
+    const slots = await freeSlotsForPostpone(Number(row?.id), 4);
+    expect(slots.length).toBe(4);
+    expect(slots[0]).toEqual({ date: openDate, startMin: 1040 });
+    const buttons = panelButtons({ ...appt, id: Number(row?.id) }, { slots });
+    const first = buttons[0][0];
+    expect(first.callback_data).toBe(`p:${Number(row?.id)}:${openDate}:1040`);
+  });
+});
+
+describe('سجل الحركات', () => {
+  it('التأكيد بيتسجل بالحالة القديمة والجديدة والمنفّذ والوقت', async () => {
+    const booked = await createAppointment(base);
+    if (!booked.ok) throw new Error('booking failed');
+    const row = await q1<{ id: number }>('select id from appointments where token = $1', [booked.token]);
+    const id = Number(row?.id);
+
+    const result = await runStaffAction(id, 'confirm', {
+      actor: { kind: 'doctor', chatId: '984791170', name: 'أحمد' },
     });
-    const firstLine = text.split('\n')[0];
-    expect(firstLine).toContain('أحمد السيد');
-    expect(firstLine).toContain('5:00 م');
+    expect(result.ok).toBe(true);
+
+    const events = await appointmentHistory(id);
+    const confirmEvent = events.find((event) => event.action === 'confirm');
+    expect(confirmEvent?.from_status).toBe('booked');
+    expect(confirmEvent?.to_status).toBe('confirmed');
+    expect(confirmEvent?.actor_kind).toBe('doctor');
+    expect(confirmEvent?.actor_chat_id).toBe('984791170');
+    expect(confirmEvent?.actor_name).toBe('أحمد');
+    expect(confirmEvent?.created_at).toBeTruthy();
+    expect(events.some((event) => event.action === 'booked')).toBe(true);
+  });
+
+  it('لو الحجز اتأكد من الموقع الأول، تليجرام مبيعملش حاجة وبيقول الحالة الحالية', async () => {
+    const booked = await createAppointment(base);
+    if (!booked.ok) throw new Error('booking failed');
+    const row = await q1<{ id: number }>('select id from appointments where token = $1', [booked.token]);
+    const id = Number(row?.id);
+    expect(await applyStaffAction(id, 'confirm')).toBe(true);
+
+    const second = await runStaffAction(id, 'confirm', { actor: { kind: 'doctor', chatId: '1', name: 'دكتور' } });
+    expect(second).toEqual({ ok: false, error: 'unchanged', appointment: expect.objectContaining({ status: 'confirmed' }) });
+
+    const events = await appointmentHistory(id);
+    // No second write, so no second log line: the no-op left the record alone.
+    expect(events.filter((event) => event.action === 'confirm').length).toBe(1);
+  });
+
+  it('مينفعش يأكد حجز ملغي', async () => {
+    const booked = await createAppointment(base);
+    if (!booked.ok) throw new Error('booking failed');
+    const row = await q1<{ id: number }>('select id from appointments where token = $1', [booked.token]);
+    const id = Number(row?.id);
+    await applyStaffAction(id, 'cancel', 'اختبار');
+    const result = await runStaffAction(id, 'confirm');
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toBe('closed');
+  });
+
+  it('الحجز اللي مش موجود مبيتنفعش يبان كإنه اتأكد', async () => {
+    const result = await runStaffAction(999999, 'confirm');
+    expect(result).toEqual({ ok: false, error: 'notfound' });
+  });
+});
+
+describe('التأجيل في transaction واحدة', () => {
+  it('بيفضي الميعاد القديم ويحجز الجديد', async () => {
+    const booked = await createAppointment(base);
+    if (!booked.ok) throw new Error('booking failed');
+    const row = await q1<{ id: number }>('select id from appointments where token = $1', [booked.token]);
+    const id = Number(row?.id);
+
+    const moved = await moveAppointment(id, openDate, 1100, { actor: { kind: 'doctor', chatId: '1', name: 'دكتور' } });
+    expect(moved.ok).toBe(true);
+
+    const after = await q1<{ start_min: number; status: string }>('select start_min, status from appointments where id = $1', [id]);
+    expect(Number(after?.start_min)).toBe(1100);
+
+    const oldSlot = await createAppointment({ ...base, startMin: 1020, name: 'مريض جديد', phone: '01111111111' });
+    expect(oldSlot.ok).toBe(true);
+
+    const events = await appointmentHistory(id);
+    const moveEvent = events.find((event) => event.action === 'postpone');
+    expect(moveEvent?.from_start).toBe(1020);
+    expect(moveEvent?.to_start).toBe(1100);
+  });
+
+  it('مبيروحش لميعاد محجوز', async () => {
+    const first = await createAppointment(base);
+    const second = await createAppointment({ ...base, startMin: 1040, name: 'تاني', phone: '01111111111' });
+    if (!first.ok || !second.ok) throw new Error('booking failed');
+    const row = await q1<{ id: number }>('select id from appointments where token = $1', [first.token]);
+    const result = await moveAppointment(Number(row?.id), openDate, 1040);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toBe('busy');
+    const unchanged = await q1<{ start_min: number }>('select start_min from appointments where id = $1', [Number(row?.id)]);
+    expect(Number(unchanged?.start_min)).toBe(1020);
   });
 });
