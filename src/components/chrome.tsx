@@ -1,8 +1,10 @@
 import Link from 'next/link';
+import ThemeToggle from './theme-toggle';
 
 export type IconName =
   | 'back' | 'chev' | 'check' | 'calendar' | 'clock' | 'tooth' | 'child'
-  | 'sparkle' | 'stethoscope' | 'phone' | 'whatsapp' | 'user' | 'lock' | 'plus' | 'inbox';
+  | 'sparkle' | 'stethoscope' | 'phone' | 'whatsapp' | 'user' | 'lock' | 'plus' | 'inbox'
+  | 'sun' | 'moon';
 
 const PATHS: Record<IconName, React.ReactNode> = {
   back: <path d="M9 6l6 6-6 6" />,
@@ -20,6 +22,8 @@ const PATHS: Record<IconName, React.ReactNode> = {
   lock: <><rect x="4.5" y="10" width="15" height="10.5" rx="3" /><path d="M8 10V7.5a4 4 0 018 0V10" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   inbox: <><path d="M3.5 12.5l2.6-7A2 2 0 018 4h8a2 2 0 011.9 1.5l2.6 7" /><path d="M3.5 12.5h4l1 2.5h7l1-2.5h4v4a2 2 0 01-2 2h-13a2 2 0 01-2-2z" /></>,
+  sun: <><circle cx="12" cy="12" r="4.2" /><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" /></>,
+  moon: <path d="M20 14.4A8.2 8.2 0 019.6 4a8.5 8.5 0 106.6 12.7c1.2-.5 2.4-1.3 3.8-2.3z" />,
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {
@@ -63,6 +67,7 @@ export function TopBar({ back, title, action }: { back?: string; title?: string;
       <span className="bar-title">{title ?? 'حجز المواعيد'}</span>
       <span className="bar-spacer" />
       {action}
+      <ThemeToggle />
     </div>
   );
 }

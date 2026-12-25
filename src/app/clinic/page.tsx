@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import ThemeToggle from '@/components/theme-toggle';
 import { Icon, StatusPill } from '@/components/chrome';
 import { requireStaff } from '@/lib/auth-server';
 import { STATUS_LABEL, getClinicShape, getDayAppointments, getDayStats, getSettings, type Appointment } from '@/lib/data';
@@ -122,6 +123,7 @@ export default async function ClinicDayPage({ searchParams }: { searchParams: Pr
           </span>
           <span className="bar-spacer" />
           <span className="note hide-sm" style={{ marginInlineEnd: 4 }}>{staff.name}</span>
+          <ThemeToggle />
           <Link href="/book" className="btn btn-sm btn-ghost hide-sm">صفحة الحجز</Link>
           <form action="/api/clinic/logout" method="post">
             <button type="submit" className="btn btn-sm btn-ghost">خروج</button>

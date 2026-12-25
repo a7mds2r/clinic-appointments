@@ -73,6 +73,7 @@
   --gold: #a97c34;
   --gold-50: #fbf4e6;
   --paper: #f5f7f6;
+  --head-bg: rgba(245, 247, 246, 0.92);
   --surface: #ffffff;
   --line: #e2e8e6;
   --line-strong: #cfd9d6;
@@ -293,12 +294,12 @@ a.row:active { transform: scale(.995); }
 .scroll-row.has-more::after {
   opacity: 1;
   left: -2px;
-  background: linear-gradient(to right, var(--paper) 18%, rgba(245, 247, 246, 0));
+  background: linear-gradient(to right, var(--paper) 18%, transparent);
 }
 .scroll-row.has-before::before {
   opacity: 1;
   right: -2px;
-  background: linear-gradient(to left, var(--paper) 18%, rgba(245, 247, 246, 0));
+  background: linear-gradient(to left, var(--paper) 18%, transparent);
 }
 .day {
   flex: 0 0 auto; min-width: 64px;
@@ -405,7 +406,7 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.7; }
 /* ---------- clinic ---------- */
 .c-head {
   position: sticky; top: 0; z-index: 20;
-  background: rgba(245,247,246,.92);
+  background: var(--head-bg);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
   padding: 12px 0 10px;
@@ -510,4 +511,97 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.7; }
 @media (max-width: 420px) {
   .wa-fab span { display: none; }
   .wa-fab { padding: 13px; }
+}
+
+/* ---------- dark ----------
+   Same palette roles, a different light. Chosen by the toggle (data-theme),
+   defaulting to the system preference when nobody has chosen yet. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e9f2f0;
+  --ink-2: #b9cbc7;
+  --muted: #93a8a4;
+  --faint: #6f8580;
+  --brand: #2ba394;
+  --brand-700: #6fd0c2;
+  --brand-100: #143a35;
+  --brand-50: #102b28;
+  --gold: #d9b169;
+  --gold-50: #2d2418;
+  --paper: #0a1413;
+  --head-bg: rgba(10, 20, 19, 0.9);
+  --surface: #111e1c;
+  --line: #22332f;
+  --line-strong: #31453f;
+  --danger: #ff9a8f;
+  --danger-50: #331a17;
+  --ok: #74d6a0;
+  --ok-50: #102e22;
+  --warn: #e6bb71;
+  --warn-50: #2f2612;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 2px 4px rgba(0, 0, 0, 0.35), 0 12px 28px -16px rgba(0, 0, 0, 0.75);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+  --ink: #e9f2f0;
+  --ink-2: #b9cbc7;
+  --muted: #93a8a4;
+  --faint: #6f8580;
+  --brand: #2ba394;
+  --brand-700: #6fd0c2;
+  --brand-100: #143a35;
+  --brand-50: #102b28;
+  --gold: #d9b169;
+  --gold-50: #2d2418;
+  --paper: #0a1413;
+  --head-bg: rgba(10, 20, 19, 0.9);
+  --surface: #111e1c;
+  --line: #22332f;
+  --line-strong: #31453f;
+  --danger: #ff9a8f;
+  --danger-50: #331a17;
+  --ok: #74d6a0;
+  --ok-50: #102e22;
+  --warn: #e6bb71;
+  --warn-50: #2f2612;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 2px 4px rgba(0, 0, 0, 0.35), 0 12px 28px -16px rgba(0, 0, 0, 0.75);
+  }
+}
+
+:root[data-theme="dark"] .hero,
+:root:not([data-theme="light"]) .hero {
+  background: linear-gradient(155deg, #0d5a53 0%, #093f3c 62%, #072e2c 100%);
+}
+:root[data-theme="dark"] .btn-white { background: #e9f5f3; color: #0a4f49; }
+:root[data-theme="dark"] .btn-white:hover { background: #ffffff; }
+:root[data-theme="dark"] .btn-danger { border-color: #4b2521; }
+:root[data-theme="dark"] .alert-error,
+:root[data-theme="dark"] .pill-cancelled { border-color: #4b2521; }
+:root[data-theme="dark"] .alert-ok,
+:root[data-theme="dark"] .pill-confirmed { border-color: #1f4a35; }
+:root[data-theme="dark"] .pill-no_show { border-color: #4a3a1c; }
+:root[data-theme="dark"] .pill-completed { background: #1b2926; color: #b9cbc7; border-color: #2b3d38; }
+:root[data-theme="dark"] .day.on { box-shadow: 0 10px 20px -14px rgba(0, 0, 0, 0.9); }
+:root[data-theme="dark"] .brand-mark,
+:root[data-theme="dark"] .btn-primary,
+:root[data-theme="dark"] .day.on { color: #04100f; }
+:root[data-theme="dark"] .hero .btn-white { color: #0a4f49; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .btn-white { background: #e9f5f3; color: #0a4f49; }
+  :root:not([data-theme="light"]) .btn-white:hover { background: #ffffff; }
+  :root:not([data-theme="light"]) .btn-danger { border-color: #4b2521; }
+  :root:not([data-theme="light"]) .alert-error,
+  :root:not([data-theme="light"]) .pill-cancelled { border-color: #4b2521; }
+  :root:not([data-theme="light"]) .alert-ok,
+  :root:not([data-theme="light"]) .pill-confirmed { border-color: #1f4a35; }
+  :root:not([data-theme="light"]) .pill-no_show { border-color: #4a3a1c; }
+  :root:not([data-theme="light"]) .pill-completed { background: #1b2926; color: #b9cbc7; border-color: #2b3d38; }
+  :root:not([data-theme="light"]) .brand-mark,
+  :root:not([data-theme="light"]) .btn-primary,
+  :root:not([data-theme="light"]) .day.on { color: #04100f; }
 }

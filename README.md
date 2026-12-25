@@ -1,140 +1,278 @@
-# نظام مواعيد العيادة
+# Clinic Appointments — a booking system a small clinic can actually run
 
-نظام حجز مواعيد بسيط لعيادة صغيرة: المريض يحجز من موبايله من غير تطبيق، والسكرتارية تشوف مواعيد اليوم وتأكد وتلغي من المتصفح.
+A production-shaped appointment system for a single-doctor clinic, in Arabic and right-to-left, built mobile-first. Patients book from their phone in under a minute; the clinic runs the day from a web screen or straight from Telegram.
 
-المشروع ده هو "٠٤" من خطة البورتفوليو، واتبنى عشان عيادة حقيقية تجربه أسبوع واحد.
+Live demo: https://clinic-appointments-delta.vercel.app
+Clinic screen: `/clinic` (demo login `01000000001` / `clinic1234`)
+Telegram bot: `@HagzakBot`
 
-## إيه اللي شغال
+---
 
-**ناحية المريض** (`/`)
-- يختار الخدمة، بعدين الدكتور، بعدين اليوم والميعاد من المواعيد الفاضية بس.
-- بيكتب اسمه ورقمه، وبيوصله تأكيد برقم حجز.
-- بيقدر يضيف الميعاد للتقويم، أو يفتح صفحة الحجز ويلغيه لوحده، والميعاد يرجع متاح لغيره.
+## The problem it solves
 
-**ناحية العيادة** (`/clinic`)
-- دخول بباسورد.
-- مواعيد اليوم بالأرقام (إجمالي، مستنية تأكيد، مؤكدة، خلصت، ملغية).
-- تأكيد / خلص / مفيش حضور / إلغاء بسبب، وزرار واتساب جاهز برسالة تأكيد للمريض.
-- تنقّل بين الأيام واختيار أي يوم.
+A one-doctor clinic takes bookings on WhatsApp and a paper notebook. Three things go wrong every week:
 
-**اللي بيمنع الحجز المكرر:** قيد unique في قاعدة البيانات نفسها على (الدكتور، اليوم، الميعاد) لأي حجز مش ملغي، مش مجرد تشييك في الكود. يعني حتى لو اتنين دوسوا "تأكيد" في نفس اللحظة، واحد بس اللي هيدخل.
+1. **Double bookings.** Two patients are told 6:00 PM because the notebook and the WhatsApp chat disagree.
+2. **No-shows.** Nobody reminds the patient, and nobody knows how the day actually went.
+3. **The doctor is glued to the phone.** Every confirm, cancel and reschedule is a manual reply.
 
-## التشغيل
+This project replaces the notebook with a single source of truth, and puts the controls where the doctor already is: a Telegram message with buttons under it.
+
+## What it does
+
+**Patients** pick a service, see only the slots that are genuinely free, enter a name and phone number, and get a booking reference plus a link they can use later to cancel. No account, no app install.
+
+**The clinic** sees the day, confirms, marks attended or no-show, cancels, and messages the patient on WhatsApp with one tap.
+
+**The doctor** gets a Telegram alert for every new booking with four inline buttons — confirm, postpone, cancel, WhatsApp — and the message rewrites itself in place to show the new state, who did it and when. Each morning a digest of the day arrives; each evening a summary of how it went.
+
+## Stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Framework | Next.js 16 (App Router, React 19, TypeScript) | Server components let the booking pages read the database directly, with no client data layer |
+| Database | PostgreSQL — Supabase in production, PGlite locally | Real Postgres semantics (partial unique indexes, transactions) in both places |
+| Data access | `pg` with hand-written SQL | No ORM: the queries that matter here are the constraints and the transactions |
+| Styling | Plain CSS with custom properties, self-hosted IBM Plex Sans Arabic | RTL by default, light and dark palettes from the same tokens, no build step for styles |
+| Auth | Signed session cookie (HMAC) over the `staff` table | The clinic screen needs a login, nothing more |
+| Tests | Vitest against a real PGlite database | The booking rules are database rules; testing them against a mock would prove nothing |
+| Hosting | Vercel (Hobby) + Supabase | Free tiers, two cron jobs per day |
+
+## Data model
+
+```
+clinic_settings     one row: clinic name, phone, address, slot_minutes,
+                    booking_window_days, lead_minutes
+doctors             id, name, specialty, email, active, sort_order
+services            id, name, note, active, sort_order
+doctor_services     which doctor offers which service        (doctor_id, service_id)
+doctor_schedule     weekly hours: doctor_id, weekday, start_min, end_min
+appointments        id, token, doctor_id, service_id, appt_date, start_min, end_min,
+                    patient_name, patient_phone, patient_email, notes, status,
+                    cancel_reason, reminder_sent_at, confirmation_sent_at
+staff               id, name, phone, password_hash, role ('doctor' | 'staff'),
+                    doctor_id, telegram_chat_id, active
+telegram_chats      chat_id, staff_id, verified_at, pending_role, name
+appointment_events  audit log: appointment_id, booking_ref, action, from/to status,
+                    from/to date and start, reason, actor kind/chat/name, created_at
+booking_attempts    ip, phone, created_at — the rate-limit ledger
+```
+
+The schema lives in `db/schema.mjs` and is applied idempotently on every connection, so a fresh database needs nothing but a connection string.
+
+Two details worth knowing:
+
+- **`appointments.token`** is the patient's private key to their own booking (`/a/<token>`). It is random, not sequential, and the booking reference shown to the clinic is just its first six characters, uppercased.
+- **`appointment_events`** is written inside the same transaction as the change it describes. A change that is not logged does not commit.
+
+## How booking works
+
+1. The patient picks a service. In a solo clinic the doctor step is skipped; if a second doctor joins the clinic the same flow grows a doctor step automatically (`getClinicShape()` decides from the number of active doctors).
+2. Free slots are computed from the doctor's weekly schedule, the slot length, the lead time (`lead_minutes`) and the appointments already taken that day.
+3. Submitting posts to `/api/book`, which re-validates everything server-side — the slot list the patient saw is only a hint.
+4. On success the appointment is inserted, an audit row is written, and the clinic is notified on Telegram.
+
+### The double-booking guard
+
+The last line of defence is the database, not the UI:
+
+```sql
+create unique index appointments_slot_uidx
+  on appointments (doctor_id, appt_date, start_min)
+  where status <> 'cancelled';
+```
+
+Two requests for the same slot race, one wins, the loser gets SQLSTATE `23505`, which the API turns into *"الميعاد ده اتحجز حالًا. اختار ميعاد تاني."* Cancelling an appointment takes it out of the index, so the slot becomes bookable again immediately.
+
+Postponing from Telegram is a second, harder case: the old slot must be released and the new one taken atomically. `moveAppointment()` runs inside one transaction, locks the appointment row with `select … for update`, checks the target slot, updates, and writes the audit row — so a second person cannot slip into the slot in between.
+
+### Rate limits and caps
+
+| Limit | Default | Where |
+|---|---|---|
+| Open bookings per phone | 3 | `src/lib/limits.ts` |
+| Booking attempts per IP per hour | 6 | `booking_attempts` table |
+| Booking window | 14 days | `clinic_settings.booking_window_days` |
+| Minimum lead time | 60 minutes | `clinic_settings.lead_minutes` |
+
+Limits are counted in the database, so they survive serverless cold starts.
+
+## The Telegram bot
+
+The bot is the clinic's control panel, not a patient channel. Patients never talk to it; they book on the site and the clinic reaches them on WhatsApp.
+
+### Who gets in
+
+1. A stranger sends `/start` and is asked: **doctor or secretary?**
+2. They pick a role, then Telegram's *share my contact* button sends their own phone number.
+3. The number is matched against the `staff` table. A number that is not on the list gets a polite refusal and no access — the role they tapped on screen is ignored; the role that counts comes from the staff row.
+4. A match links that chat to the staff member and sends a welcome tailored to the role.
+
+The clinic owner's own chat id (`TELEGRAM_CHAT_ID`) always has full access, so an existing setup never breaks. Up to **five** people can be on the bot; the list lives in `clinic.config.json` and is applied by `npm run seed`. Removing someone from the list deactivates them and clears their chat link on the next seed.
+
+### What each role sees
+
+- **Doctor:** his own bookings only, his own morning digest, his own end-of-day summary. Any button press on another doctor's appointment is refused server-side.
+- **Secretary:** the whole clinic's day, every booking alert, the full digest.
+- **Owner:** everything.
+
+### The buttons
+
+Every booking alert carries `✅ تأكيد`, `⏭ تأجيل`, `✖️ إلغاء` and `💬 واتساب للمريض`. Callback data is `a:<action>:<id>` — an id and nothing else, so a stranger who intercepts a callback learns nothing about the patient.
+
+Pressing a button:
+
+1. Checks the chat is verified staff, and — for a doctor — that the appointment is his.
+2. Reads the current state from the database before writing anything.
+3. Writes the change and the audit row in one transaction.
+4. **Only after the write succeeds** edits the message in place: new status colour, who did it, at what time, and the button set for the new state (no confirm button on an appointment that is already confirmed).
+5. Answers the callback with a one-line confirmation.
+
+Postpone does not invent slots: it lists the real free slots from the database as buttons, and the move itself is transactional.
+
+### When things fail
+
+- The write fails or times out → the message is **not** changed, the patient is not messaged, and the doctor gets an alert: *"⚠️ التعديل متسجلش في الموقع، جرّب تاني."*
+- The booking was already changed on the website → the doctor is told the current state and the message re-syncs to match the site, with no write.
+- The callback comes from a chat that is not verified staff → HTTP 403, no write.
+- The webhook is called without the secret header → HTTP 401.
+
+### Message shape
+
+```
+🟢 حجز جديد — الاثنين 28 ديسمبر · 5:00 م
+أحمد السيد · كشف
+د. سارة عبد الرحمن
+📱 01098765432 · رقم 447FWE
+📝 عنده حساسية من البنسلين
+```
+
+The phone and the reference are wrapped in `<code>` so they copy with one tap; the note only appears when the patient wrote one; the status prefix changes colour with the state (`🟢` new, `✅` confirmed, `🟡` postponed, `🔴` cancelled, `📋` digest).
+
+## Reminders and digests
+
+Two Vercel cron jobs, both protected by `CRON_SECRET`:
+
+| Route | Schedule (UTC) | Does |
+|---|---|---|
+| `/api/cron/digest` | `0 6 * * *` | Emails each doctor their day; posts the clinic digest to Telegram with per-row buttons |
+| `/api/cron/evening` | `0 18 * * *` | Sends tomorrow's patient reminders, then posts the day's summary (attended / no-show / cancelled / pending) |
+
+Both accept `?date=YYYY-MM-DD` and a `Bearer` token for manual runs.
+
+## Environment variables
+
+| Name | Required | What it is |
+|---|---|---|
+| `DATABASE_URL` | production | Postgres connection string. Omit locally to use PGlite |
+| `PGLITE_DIR` | no | Where local PGlite data lives (default `.data/pgdata`) |
+| `SESSION_SECRET` | yes | HMAC key for the clinic login cookie |
+| `CRON_SECRET` | yes | Bearer token the cron routes require |
+| `PUBLIC_BASE_URL` | yes | Public origin, used in patient links and messages |
+| `CLINIC_TZ` | no | Clinic timezone, default `Africa/Cairo` |
+| `MAIL_PROVIDER` | no | `console` (logs), `resend` or `brevo`; auto-detected from the API key when unset |
+| `MAIL_FROM` | with mail | From address for reminder emails |
+| `RESEND_API_KEY` / `BREVO_API_KEY` | with mail | API key for the chosen provider |
+| `TELEGRAM_BOT_TOKEN` | for the bot | Bot token from @BotFather |
+| `TELEGRAM_CHAT_ID` | for the bot | The clinic owner's chat id — the top-level allowlist |
+| `TELEGRAM_WEBHOOK_SECRET` | yes with a webhook | Secret sent by Telegram on every webhook call |
+| `CLINIC_CONFIG` | no | Path to the clinic config file (default `clinic.config.json`) |
+
+Nothing secret belongs in the repository. `.env.local` for development, the platform's environment settings in production.
+
+## Running it locally
 
 ```bash
 npm install
-npm run seed     # يحمّل بيانات clinic.config.json (عيادة تجريبية جاهزة)
-npm run dev      # http://localhost:3000
+cp .env.example .env.local        # then fill in the values
+npm run dev                       # http://localhost:3000, PGlite, no database server needed
+npm run seed                      # loads clinic.config.json
+npm test                          # 108 tests against a real PGlite database
 ```
 
-مفيش أي إعداد لقاعدة بيانات في التطوير: المشروع بيشغّل Postgres حقيقي جوه Node (PGlite) وبيحفظ في `.data/pgdata`.
+The first `npm run dev` creates `.data/pgdata` and applies the schema. `npm run seed -- --reset` wipes bookings and starts clean.
 
-- صفحة العيادة: `http://localhost:3000/clinic`
-- الباسورد الافتراضي: `clinic1234` (يتغير بـ `STAFF_PASSWORD`)
+To point local development at a real Postgres instead, set `DATABASE_URL` and run `npm run seed`.
 
-## الاختبارات
+## Configuring the clinic
+
+Everything a clinic would want to change lives in `clinic.config.json`: name, phone, address, slot length, booking window, services, doctors with their weekly hours and services, and the staff list.
+
+```json
+{
+  "staff": [
+    { "name": "سكرتارية العيادة", "phone": "01000000001", "password": "clinic1234", "role": "staff" },
+    { "name": "د. سارة عبد الرحمن", "phone": "01000000002", "password": "sara12345", "role": "doctor", "doctor": "د. سارة عبد الرحمن" }
+  ]
+}
+```
+
+`npm run seed` is idempotent: it updates what exists, adds what is new, and deactivates doctors and staff that were removed from the file. The staff list is capped at five, and the seed refuses to run with a duplicate phone, a bad number, a missing password or a doctor that is not in the doctors list.
+
+## Deploying
+
+1. Create a Supabase project and copy the connection string (the pooler URL works).
+2. Import the repository into Vercel, framework preset **Next.js**.
+3. Set the environment variables above for the Production environment.
+4. Deploy, then run the seed once against the production database:
+   ```bash
+   DATABASE_URL='postgres://…' npm run seed
+   ```
+5. Register the Telegram webhook:
+   ```bash
+   curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
+     -d "url=$PUBLIC_BASE_URL/api/telegram/webhook" \
+     -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
+   ```
+6. The two crons are declared in `vercel.json` and start running on the next deployment.
+
+A Vercel Hobby account allows two cron jobs, which is why the evening work (reminders plus summary) is one endpoint instead of two.
+
+## Project layout
+
+```
+db/schema.mjs              the whole schema, applied idempotently
+db/password.mjs            password hashing for the clinic login
+scripts/seed.mjs           clinic.config.json → database
+src/app/book/…             the patient flow: service → time → details → done
+src/app/a/[token]/         the patient's own booking page (cancel)
+src/app/clinic/            the clinic screen and login
+src/app/api/book/          booking endpoint: validation, limits, insert
+src/app/api/clinic/action/ staff actions from the web screen
+src/app/api/cron/…         morning digest, evening reminders + summary
+src/app/api/telegram/…     the bot webhook
+src/lib/booking.ts         booking, staff actions, postpone, all the rules
+src/lib/panel.ts           how a booking looks and which buttons it carries
+src/lib/staff.ts           who is allowed in, and what they may touch
+src/lib/onboarding.ts      the role question, the phone step, the welcomes
+src/lib/audit.ts           the appointment_events log
+src/lib/notify.ts          booking alerts, digests, reminders
+src/lib/telegram.ts        the Telegram transport
+src/lib/limits.ts          per-phone and per-IP caps
+tests/                     108 tests, all against a real database
+```
+
+## Testing
 
 ```bash
 npm test
 ```
 
-٤٥ اختبار على قواعد الحجز: تعارض المواعيد، الحجز المتزامن، الأيام اللي فاتت، الأيام المقفولة، الميعاد اللي بره الوردية، الإلغاء اللي بيرجّع الميعاد، التحقق من رقم التليفون والاسم.
+The tests run against PGlite, a real Postgres in-process, so the constraints that matter are exercised for real: the unique slot index, the transactional postpone, the audit rows, the role rules, the rate limits and the message rendering.
 
-## دخول العيادة
+## Known limitations
 
-كل واحد بيدخل برقم تليفونه والباسورد بتاعه، مش باسورد مشترك. الموظفين في `clinic.config.json` تحت `staff`، والسكربت بيشفّر الباسورد (scrypt) وقت التهيئة:
+- **Email is not actually delivered in the demo.** `MAIL_PROVIDER=console` logs instead of sending until a provider key is configured. Everything else in the reminder path is wired.
+- **Patients do not have a Telegram chat.** They book on the site and the clinic reaches them on WhatsApp with a pre-written message; there is no patient-facing bot.
+- **One clinic per deployment.** The schema has no tenant column; a second clinic means a second deployment.
+- **No payments.** The system books time, it does not take money.
+- **WhatsApp is a link, not an API.** `wa.me` opens the clinic's own WhatsApp with the message ready; nothing is sent automatically.
+- **"Close a day" is not built.** Blocking a whole day of bookings still needs a decision on what it should mean (block new bookings only, or move existing ones).
+- **Rate limits are in Postgres.** Fine for a single clinic; a distributed deployment would want Redis.
+- **Hobby cron limit.** Two runs a day, so reminders and the day summary share one endpoint.
+- **The demo clinic data is invented** — name, address, phone numbers and doctor emails are placeholders to be replaced through `clinic.config.json`.
+- **No file uploads or attachments** anywhere in the flow.
 
-```json
-"staff": [{ "name": "سكرتارية العيادة", "phone": "01000000001", "password": "..." }]
-```
+## License
 
-## الإشعارات (تذكير المريض + مواعيد الدكتور)
-
-- **تذكير المريض:** بيتبعت لإيميل المريض اللي كتبه وقت الحجز، قبل ميعاده بيوم، وفيه اليوم والساعة والدكتور والخدمة ولينك الإلغاء. المريض اللي حجز هو الوحيد اللي بياخد الرسالة.
-- **مواعيد الدكتور:** إيميل كل يوم الصبح للدكتور فيه مواعيد يومه.
-- التذكير مش بيتبعت مرتين لنفس الميعاد (`reminder_sent_at`)، ومش بيتبعت لحجز ملغي.
-
-**التشغيل:** `vercel.json` فيه اثنين cron: `0 6 * * *` للإيميل اليومي (٨ الصبح بتوقيت القاهرة) و`0 18 * * *` للتذكيرات (٨ بالليل). التوقيت في Vercel UTC.
-
-**التجربة يدويًا:**
-
-```bash
-curl "http://localhost:3000/api/cron/reminders?date=2026-12-26"
-curl "http://localhost:3000/api/cron/digest?date=2026-12-26"
-```
-
-**مزوّد الإرسال** بيتغير بمتغير واحد، والكود مش بيتأثر:
-
-| المتغير | القيمة |
-| --- | --- |
-| `MAIL_PROVIDER` | `brevo` أو `resend` أو `console` (افتراضي) |
-| `BREVO_API_KEY` | مفتاح Brevo |
-| `RESEND_API_KEY` | مفتاح Resend |
-| `MAIL_FROM` | الإيميل اللي الرسائل بتطلع منه |
-| `PUBLIC_BASE_URL` | لينك الموقع، عشان لينك الإلغاء في الرسالة |
-| `CRON_SECRET` | حماية مسارات الـ cron |
-
-من غير أي مفتاح، النظام بيشتغل بـ `console` وبيطبع الرسائل في اللوج بدل ما يبعتها — مفيد للتطوير.
-
-## النشر (مجاني)
-
-تفاصيل خطوة بخطوة في [DEPLOY.md](DEPLOY.md).
-
-1. اعمل مشروع Postgres مجاني على Supabase، وهات الـ connection string.
-2. ارفع المشروع على Vercel.
-3. في Environment Variables على Vercel:
-
-| المتغير | القيمة |
-| --- | --- |
-| `DATABASE_URL` | connection string بتاع Supabase |
-| `STAFF_PASSWORD` | باسورد العيادة |
-| `SESSION_SECRET` | أي نص عشوائي طويل |
-| `CLINIC_TZ` | `Africa/Cairo` (اختياري) |
-
-4. بعد أول نشر، شغّل التهيئة مرة واحدة من جهازك:
-
-```bash
-DATABASE_URL="..." npm run seed
-```
-
-الكود بيعمل الجداول لوحده أول ما يشتغل، فمش محتاج migrations.
-
-## بيانات العيادة
-
-كل بيانات العيادة في `clinic.config.json`:
-
-```json
-{
-  "clinic": { "name": "...", "phone": "...", "address": "...", "slotMinutes": 20, "bookingWindowDays": 14, "leadMinutes": 60 },
-  "services": [{ "name": "كشف أسنان", "note": "..." }],
-  "doctors": [{
-    "name": "د. ...", "specialty": "...",
-    "services": ["كشف أسنان"],
-    "schedule": { "0": [["17:00", "21:00"]], "6": [["12:00", "15:00"]] }
-  }]
-}
-```
-
-- `schedule` بالمفتاح 0 = الأحد ... 6 = السبت، وكل يوم ممكن يكون فيه أكتر من وردية.
-- `slotMinutes` طول الميعاد، `bookingWindowDays` قد إيه قدام المريض يقدر يحجز، `leadMinutes` أقل وقت مسموح قبل الميعاد.
-- بعد أي تعديل: `npm run seed` (بيحدّث بيانات العيادة وبيسيب الحجوزات زي ما هي). `npm run db:reset` بيمسح كل حاجة.
-
-## الملفات
-
-```
-src/lib/slots.ts     حساب المواعيد الفاضية (دالة نقية، عليها الاختبارات)
-src/lib/booking.ts   إنشاء وإلغاء الحجز وقواعد التحقق
-src/lib/data.ts      قراءات قاعدة البيانات
-src/lib/session.ts   جلسة السكرتارية (HMAC على cookie)
-src/app/             الصفحات (RTL عربي، mobile-first)
-db/schema.mjs        الجداول والفهارس
-```
-
-## اللي لسه ناقص قبل ما عيادة تستخدمه بجد
-
-- إشعار واتساب/SMS تلقائي (دلوقتي زرار واتساب يدوي من العيادة).
-- مدة مختلفة لكل خدمة (كل المواعيد بنفس الطول دلوقتي).
-- إدارة الخدمات والدكاترة من الويب (دلوقتي من ملف الإعدادات).
-- صلاحية لكل دكتور على حدة (دلوقتي باسورد واحد للسكرتارية).
-- تقارير أسبوعية/شهرية.
-- rate limit على صفحة الحجز.
+Private project. Not licensed for redistribution.
