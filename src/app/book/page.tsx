@@ -1,19 +1,25 @@
 import Link from 'next/link';
 import WhatsAppFab from '@/components/whatsapp-fab';
-import { Icon, Steps, TopBar, serviceIcon } from '@/components/chrome';
-import { getServices } from '@/lib/data';
+import { Icon, SOLO_STEP_NAMES, Steps, TopBar, serviceIcon } from '@/components/chrome';
+import { getClinicShape, getServices } from '@/lib/data';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ChooseServicePage() {
-  const services = await getServices();
+  const [services, shape] = await Promise.all([getServices(), getClinicShape()]);
+  const nextHref = (serviceId: number) =>
+    shape.solo && shape.doctor
+      ? `/book/time?service=${serviceId}&doctor=${shape.doctor.id}`
+      : `/book/doctor?service=${serviceId}`;
 
   return (
     <div className="wrap">
       <TopBar back="/" title="حجز ميعاد" />
-      <Steps current={1} />
+      <Steps current={1} labels={shape.solo ? SOLO_STEP_NAMES : undefined} />
       <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>محتاج إيه؟</h1>
-      <p className="note" style={{ margin: '6px 0 18px' }}>اختار الخدمة، وبعدها هنعرضلك الدكاترة اللي بيقدموها.</p>
+      <p className="note" style={{ margin: '6px 0 18px' }}>
+        {shape.solo ? 'اختار الخدمة، وبعدها هتشوف المواعيد الفاضية.' : 'اختار الخدمة، وبعدها هنعرضلك الدكاترة اللي بيقدموها.'}
+      </p>
 
       {services.length === 0 ? (
         <div className="empty">
@@ -23,7 +29,7 @@ export default async function ChooseServicePage() {
       ) : (
         <div className="list">
           {services.map((service) => (
-            <Link key={service.id} href={`/book/doctor?service=${service.id}`} className="row">
+            <Link key={service.id} href={nextHref(service.id)} className="row">
               <span className="tile"><Icon name={serviceIcon(service.name)} size={21} /></span>
               <span className="row-body">
                 <span className="row-title">{service.name}</span>

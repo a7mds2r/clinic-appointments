@@ -1,13 +1,22 @@
 import Link from 'next/link';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { Icon, TopBar, serviceIcon } from '@/components/chrome';
-import { getServices, getSettings, getWeekHours } from '@/lib/data';
+import { getClinicShape, getServices, getSettings, getWeekHours } from '@/lib/data';
 import { formatTime, weekdayName } from '@/lib/tz';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const [settings, services, hours] = await Promise.all([getSettings(), getServices(), getWeekHours()]);
+  const [settings, services, hours, shape] = await Promise.all([
+    getSettings(),
+    getServices(),
+    getWeekHours(),
+    getClinicShape(),
+  ]);
+  const nextHref = (serviceId: number) =>
+    shape.solo && shape.doctor
+      ? `/book/time?service=${serviceId}&doctor=${shape.doctor.id}`
+      : `/book/doctor?service=${serviceId}`;
   const hoursByDay = new Map(hours.map((row) => [Number(row.weekday), row]));
   const openDays = hours.length;
 
@@ -21,7 +30,11 @@ export default async function HomePage() {
           حجز إلكتروني
         </span>
         <h1>ميعادك في العيادة،<br />من موبايلك في دقيقة</h1>
-        <p>اختار الخدمة والدكتور والميعاد اللي يناسبك. الحجز يتأكد على طول، وتقدر تلغيه في أي وقت من غير مكالمات.</p>
+        <p>
+          {shape.solo
+            ? 'اختار الخدمة والميعاد اللي يناسبك. الحجز يتأكد على طول، وتقدر تلغيه في أي وقت من غير مكالمات.'
+            : 'اختار الخدمة والدكتور والميعاد اللي يناسبك. الحجز يتأكد على طول، وتقدر تلغيه في أي وقت من غير مكالمات.'}
+        </p>
         <div style={{ marginTop: 22 }}>
           <Link href="/book" className="btn btn-white">احجز ميعاد</Link>
         </div>
@@ -33,7 +46,7 @@ export default async function HomePage() {
       ) : (
         <div className="list">
           {services.map((service) => (
-            <Link key={service.id} href={`/book/doctor?service=${service.id}`} className="row">
+            <Link key={service.id} href={nextHref(service.id)} className="row">
               <span className="tile"><Icon name={serviceIcon(service.name)} size={21} /></span>
               <span className="row-body">
                 <span className="row-title">{service.name}</span>

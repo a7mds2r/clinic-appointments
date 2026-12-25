@@ -182,7 +182,10 @@ export function digestMessage(
   doctors: { name: string; count: number }[],
   total: number,
 ): string {
-  const names = doctors.map((doctor) => `${escapeHtml(doctor.name)} (${doctor.count})`).join('، ');
+  const names =
+    doctors.length === 1
+      ? escapeHtml(doctors[0].name)
+      : doctors.map((doctor) => `${escapeHtml(doctor.name)} (${doctor.count})`).join('، ');
   return [
     `📋 ملخص جدول اليوم — ${formatDateLong(dateISO)} · ${total} حجز`,
     names || 'مفيش حجوزات',

@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
-import { Icon, Steps, TopBar } from '@/components/chrome';
+import { Icon, SOLO_STEP_NAMES, Steps, TopBar } from '@/components/chrome';
 import { BOOKING_ERROR, freeSlots, type BookingError } from '@/lib/booking';
-import { doctorOffersService, getDoctor, getService, getSettings } from '@/lib/data';
+import { doctorOffersService, getClinicShape, getDoctor, getService, getSettings } from '@/lib/data';
 import { formatDateLong, isISODate } from '@/lib/tz';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +31,7 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
   if (!service || !doctor || !date || !Number.isFinite(startMin)) redirect('/book');
   if (!(await doctorOffersService(doctor.id, service.id))) redirect('/book');
 
-  const settings = await getSettings();
+  const [settings, shape] = await Promise.all([getSettings(), getClinicShape()]);
   const slots = await freeSlots(doctor.id, date);
   const chosen = slots.find((slot) => slot.start_min === startMin);
 
@@ -43,7 +43,7 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
     return (
       <div className="wrap">
         <TopBar back={backToTime} title="حجز ميعاد" />
-        <Steps current={4} />
+        <Steps current={shape.solo ? 3 : 4} labels={shape.solo ? SOLO_STEP_NAMES : undefined} />
         <div className="card center stack-4">
           <div style={{ color: 'var(--danger)', display: 'grid', placeItems: 'center' }}>
             <Icon name="clock" size={34} />
@@ -58,7 +58,7 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
   return (
     <div className="wrap">
       <TopBar back={backToTime} title="حجز ميعاد" />
-      <Steps current={4} />
+      <Steps current={shape.solo ? 3 : 4} labels={shape.solo ? SOLO_STEP_NAMES : undefined} />
       <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em', marginBottom: 16 }}>تأكيد الحجز</h1>
 
       <div className="receipt" style={{ marginBottom: 18 }}>

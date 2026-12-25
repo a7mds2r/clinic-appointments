@@ -67,10 +67,12 @@ export function TopBar({ back, title, action }: { back?: string; title?: string;
   );
 }
 
-const STEP_NAMES = ['الخدمة', 'الدكتور', 'الميعاد', 'البيانات'];
+export const STEP_NAMES = ['الخدمة', 'الدكتور', 'الميعاد', 'البيانات'];
+/** A solo clinic drops the doctor step and keeps the same look. */
+export const SOLO_STEP_NAMES = ['الخدمة', 'الميعاد', 'البيانات'];
 
-export function Steps({ current }: { current: number }) {
-  const total = STEP_NAMES.length;
+export function Steps({ current, labels = STEP_NAMES }: { current: number; labels?: string[] }) {
+  const total = labels.length;
   const pct = Math.round(((current - 1) / (total - 1)) * 100);
   return (
     <nav className="steps" aria-label={`خطوة ${current} من ${total}`}>
@@ -78,7 +80,7 @@ export function Steps({ current }: { current: number }) {
       <div className="steps-label">
         <b>{current}</b> من {total}
         <span aria-hidden="true">·</span>
-        {STEP_NAMES[current - 1]}
+        {labels[current - 1]}
       </div>
     </nav>
   );

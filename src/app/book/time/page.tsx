@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
-import { Icon, Steps, TopBar } from '@/components/chrome';
+import { Icon, SOLO_STEP_NAMES, Steps, TopBar } from '@/components/chrome';
 import {
+  getClinicShape,
   doctorOffersService,
   getDoctor,
   getService,
@@ -27,6 +28,7 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
   if (!service || !doctor) redirect('/book');
   if (!(await doctorOffersService(doctor.id, service.id))) redirect('/book');
 
+  const shape = await getClinicShape();
   const settings = await getSettings();
   const week = await getWeekRanges(doctor.id);
   const now = localNow();
@@ -60,10 +62,13 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
 
   return (
     <div className="wrap">
-      <TopBar back={`/book/doctor?service=${service.id}`} title="حجز ميعاد" />
-      <Steps current={3} />
+      <TopBar back={shape.solo ? '/book' : `/book/doctor?service=${service.id}`} title="حجز ميعاد" />
+      <Steps current={shape.solo ? 2 : 3} labels={shape.solo ? SOLO_STEP_NAMES : undefined} />
       <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>اختار الميعاد</h1>
-      <p className="note" style={{ margin: '6px 0 14px' }}>{doctor.name} · {service.name}</p>
+      <p className="note" style={{ margin: '6px 0 14px' }}>
+        {service.name}
+        {shape.solo ? '' : ` · ${doctor.name}`}
+      </p>
 
       <div className="days">
         {days.map((day) => {

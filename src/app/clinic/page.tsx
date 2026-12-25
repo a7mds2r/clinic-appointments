@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Icon, StatusPill } from '@/components/chrome';
 import { requireStaff } from '@/lib/auth-server';
-import { STATUS_LABEL, getDayAppointments, getDayStats, getSettings, type Appointment } from '@/lib/data';
+import { STATUS_LABEL, getClinicShape, getDayAppointments, getDayStats, getSettings, type Appointment } from '@/lib/data';
 import { isMobile, prettyPhone, whatsappNumber } from '@/lib/phone';
 import { addDaysISO, formatDateLong, formatTime, isISODate, localNow } from '@/lib/tz';
 
@@ -29,8 +29,9 @@ function Action({ label, action, appointment, tone, icon }: {
   );
 }
 
-function AppointmentRow({ appointment, clinicName }: { appointment: Appointment; clinicName: string }) {
-  const message = `مرحبًا ${appointment.patient_name}، ميعادك في ${clinicName} يوم ${formatDateLong(appointment.appt_date)} الساعة ${formatTime(appointment.start_min)} مع ${appointment.doctor_name}. للتأكيد رد بـ"تمام".`;
+function AppointmentRow({ appointment, clinicName, solo = false }: { appointment: Appointment; clinicName: string; solo?: boolean }) {
+  const who = solo ? '' : ` مع ${appointment.doctor_name}`;
+  const message = `مرحبًا ${appointment.patient_name}، ميعادك في ${clinicName} يوم ${formatDateLong(appointment.appt_date)} الساعة ${formatTime(appointment.start_min)}${who}. للتأكيد رد بـ"تمام".`;
   const waLink = `https://wa.me/${whatsappNumber(appointment.patient_phone)}?text=${encodeURIComponent(message)}`;
   const open = appointment.status === 'booked' || appointment.status === 'confirmed';
 
@@ -43,7 +44,7 @@ function AppointmentRow({ appointment, clinicName }: { appointment: Appointment;
           <StatusPill status={appointment.status} label={STATUS_LABEL[appointment.status]} />
         </div>
         <div className="appt-meta">
-          {appointment.service_name} · {appointment.doctor_name} ·{' '}
+          {appointment.service_name} ·{solo ? ' ' : ` ${appointment.doctor_name} · `}{' '}
           <a href={`tel:${appointment.patient_phone}`} className="mono">{prettyPhone(appointment.patient_phone)}</a>
           {' '}· <span className="mono">{appointment.token.slice(0, 6).toUpperCase()}</span>
           {appointment.notes ? <> · {appointment.notes}</> : null}
@@ -98,11 +99,13 @@ export default async function ClinicDayPage({ searchParams }: { searchParams: Pr
   const date = isISODate(sp.date) ? sp.date : today;
   const staff = await requireStaff(`/clinic?date=${date}`);
 
-  const [settings, appointments, stats] = await Promise.all([
+  const [settings, appointments, stats, shape] = await Promise.all([
     getSettings(),
     getDayAppointments(date),
     getDayStats(date),
+    getClinicShape(),
   ]);
+  const solo = shape.solo;
 
   const prev = addDaysISO(date, -1);
   const next = addDaysISO(date, 1);
@@ -155,7 +158,7 @@ export default async function ClinicDayPage({ searchParams }: { searchParams: Pr
         </div>
       ) : (
         active.map((appointment) => (
-          <AppointmentRow key={appointment.id} appointment={appointment} clinicName={settings.name} />
+          <AppointmentRow key={appointment.id} appointment={appointment} clinicName={settings.name} solo={solo} />
         ))
       )}
 
@@ -163,7 +166,7 @@ export default async function ClinicDayPage({ searchParams }: { searchParams: Pr
         <>
           <div className="label">حجوزات ملغية</div>
           {cancelled.map((appointment) => (
-            <AppointmentRow key={appointment.id} appointment={appointment} clinicName={settings.name} />
+            <AppointmentRow key={appointment.id} appointment={appointment} clinicName={settings.name} solo={solo} />
           ))}
         </>
       ) : null}

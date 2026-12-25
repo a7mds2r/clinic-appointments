@@ -85,6 +85,14 @@ export async function getDoctors(serviceId?: number): Promise<Doctor[]> {
   return q<Doctor>(`select id, name, specialty from doctors where active order by sort_order, id`);
 }
 
+/** One doctor or several: the interface adapts, the data model does not change. */
+export type ClinicShape = { solo: boolean; doctor: Doctor | null; doctors: Doctor[] };
+
+export async function getClinicShape(): Promise<ClinicShape> {
+  const doctors = await getDoctors();
+  return { solo: doctors.length === 1, doctor: doctors[0] ?? null, doctors };
+}
+
 export async function getDoctor(id: number): Promise<Doctor | null> {
   return q1<Doctor>(`select id, name, specialty from doctors where id = $1 and active`, [id]);
 }

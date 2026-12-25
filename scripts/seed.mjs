@@ -103,6 +103,7 @@ for (const [index, service] of (config.services ?? []).entries()) {
 }
 console.log(`• services: ${serviceIds.size}`);
 
+const keptDoctors = [];
 for (const [index, doctor] of (config.doctors ?? []).entries()) {
   const existing = await db.query('select id from doctors where name = $1', [doctor.name]);
   let id;
@@ -139,7 +140,15 @@ for (const [index, doctor] of (config.doctors ?? []).entries()) {
     }
   }
   console.log(`• doctor: ${doctor.name}`);
+  keptDoctors.push(doctor.name);
 }
+
+// A doctor removed from the config stops taking bookings; the row stays for history.
+const droppedDoctors = await db.query(
+  `update doctors set active = false where active = true and name <> all($1::text[]) returning id, name`,
+  [keptDoctors],
+);
+for (const row of droppedDoctors) console.log(`• doctor removed: ${row.name}`);
 
 const staffList = config.staff ?? [];
 if (staffList.length > 5) {

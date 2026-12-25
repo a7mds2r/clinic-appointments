@@ -2,7 +2,7 @@ import Link from 'next/link';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
 import { Icon, Steps, TopBar } from '@/components/chrome';
-import { getDoctors, getService } from '@/lib/data';
+import { getClinicShape, getDoctors, getService } from '@/lib/data';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +19,12 @@ export default async function ChooseDoctorPage({ searchParams }: { searchParams:
   const serviceId = Number(serviceParam);
   const service = Number.isFinite(serviceId) ? await getService(serviceId) : null;
   if (!service) redirect('/book');
+
+  const shape = await getClinicShape();
+  // One doctor: no choice to make, go straight to the times.
+  if (shape.solo && shape.doctor) {
+    redirect(`/book/time?service=${service.id}&doctor=${shape.doctor.id}`);
+  }
 
   const doctors = await getDoctors(service.id);
 
