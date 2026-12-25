@@ -123,4 +123,15 @@ create index if not exists appointment_events_appt_idx
   on appointment_events (appointment_id, created_at desc);
 `;
 
-export const SCHEMA_SQL_PANEL = SCHEMA_SQL_FULL + PANEL_SQL;
+
+export const STAFF_SQL = `
+alter table telegram_chats add column if not exists staff_id integer;
+alter table telegram_chats add column if not exists role text;
+alter table telegram_chats add column if not exists verified_at timestamptz;
+alter table telegram_chats add column if not exists pending_role text;
+alter table staff add column if not exists telegram_chat_id text;
+
+create index if not exists staff_phone_idx on staff (phone);
+`;
+
+export const SCHEMA_SQL_PANEL = SCHEMA_SQL_FULL + PANEL_SQL + STAFF_SQL;

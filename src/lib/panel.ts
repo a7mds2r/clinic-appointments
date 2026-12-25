@@ -7,7 +7,12 @@ import type { Appointment, AppointmentStatus } from './data';
 export type PanelAppointment = Pick<
   Appointment,
   'id' | 'token' | 'patient_name' | 'patient_phone' | 'service_name' | 'doctor_name' | 'appt_date' | 'start_min'
-> & { status?: AppointmentStatus; notes?: string | null; cancel_reason?: string | null };
+> & {
+  status?: AppointmentStatus;
+  notes?: string | null;
+  cancel_reason?: string | null;
+  doctor_id?: number | null;
+};
 
 /**
  * The clinic's Telegram panel: one place that decides how a booking looks and
@@ -18,7 +23,7 @@ export type PanelAppointment = Pick<
 export type PanelEvent = 'new' | 'confirm' | 'cancel' | 'postpone' | 'sync';
 
 export type Actor = {
-  kind: 'doctor' | 'staff' | 'site' | 'system';
+  kind: 'owner' | 'doctor' | 'staff' | 'site' | 'system';
   chatId?: string | null;
   name?: string | null;
 };

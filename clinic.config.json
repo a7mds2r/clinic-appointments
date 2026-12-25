@@ -115,6 +115,19 @@
       "phone": "01000000001",
       "password": "clinic1234",
       "role": "staff"
+    },
+    {
+      "name": "سمر — سكرتيرة مسائية",
+      "phone": "01000000003",
+      "password": "clinic1234",
+      "role": "staff"
+    },
+    {
+      "name": "د. سارة عبد الرحمن",
+      "phone": "01000000002",
+      "password": "sara12345",
+      "role": "doctor",
+      "doctor": "د. سارة عبد الرحمن"
     }
   ]
 }

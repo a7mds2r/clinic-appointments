@@ -141,17 +141,67 @@ for (const [index, doctor] of (config.doctors ?? []).entries()) {
   console.log(`• doctor: ${doctor.name}`);
 }
 
-for (const member of config.staff ?? []) {
-  const hash = hashPassword(member.password);
-  const existing = await db.query('select id from staff where phone = $1', [member.phone]);
-  if (existing.length) {
-    await db.query('update staff set name = $2, password_hash = $3, active = true where phone = $1', [member.phone, member.name, hash]);
-  } else {
-    await db.query('insert into staff (name, phone, password_hash, role) values ($1, $2, $3, $4)', [
-      member.name, member.phone, hash, member.role ?? 'staff',
-    ]);
+const staffList = config.staff ?? [];
+if (staffList.length > 5) {
+  console.error(`✗ الحد الأقصى ٥ أفراد في البوت، وعندك ${staffList.length}. شيل حد قبل ما تعمل seed.`);
+  process.exit(1);
+}
+
+const keptPhones = [];
+for (const member of staffList) {
+  const phone = String(member.phone ?? '').replace(/[^\d+]/g, '');
+  if (!phone) {
+    console.error(`✗ ${member.name ?? '?'}: رقم الموبايل مطلوب`);
+    process.exit(1);
   }
-  console.log(`• staff: ${member.name} (${member.phone})`);
+  if (keptPhones.includes(phone)) {
+    console.error(`✗ الرقم ${phone} مكرر في القائمة`);
+    process.exit(1);
+  }
+  keptPhones.push(phone);
+
+  const role = member.role === 'doctor' ? 'doctor' : 'staff';
+  let doctorId = null;
+  if (role === 'doctor') {
+    if (!member.doctor) {
+      console.error(`✗ ${member.name}: الدكتور لازم يحدد اسمه في خانة doctor زي ما هو في قائمة الدكاترة`);
+      process.exit(1);
+    }
+    const doctorRow = await db.query('select id from doctors where name = $1', [member.doctor]);
+    if (!doctorRow.length) {
+      console.error(`✗ ${member.name}: مفيش دكتور اسمه "${member.doctor}" في القائمة`);
+      process.exit(1);
+    }
+    doctorId = doctorRow[0].id;
+  }
+
+  const hash = hashPassword(member.password);
+  const existing = await db.query('select id from staff where phone = $1', [phone]);
+  if (existing.length) {
+    await db.query(
+      'update staff set name = $2, password_hash = $3, active = true, role = $4, doctor_id = $5 where phone = $1',
+      [phone, member.name, hash, role, doctorId],
+    );
+  } else {
+    await db.query(
+      'insert into staff (name, phone, password_hash, role, doctor_id) values ($1, $2, $3, $4, $5)',
+      [member.name, phone, hash, role, doctorId],
+    );
+  }
+  console.log(`• staff: ${member.name} (${phone}) — ${role === 'doctor' ? 'دكتور' : 'سكرتير'}`);
+}
+
+// Anyone removed from the list loses their bot access on the next seed.
+if (keptPhones.length) {
+  const dropped = await db.query(
+    `update staff set active = false where active = true and phone <> all($1::text[]) returning id, name`,
+    [keptPhones],
+  );
+  for (const row of dropped) console.log(`• staff removed: ${row.name}`);
+  await db.query(
+    `update telegram_chats set staff_id = null, verified_at = null, pending_role = null
+     where staff_id in (select id from staff where active = false)`,
+  );
 }
 
 const [{ total }] = await db.query('select count(*)::int as total from appointments');

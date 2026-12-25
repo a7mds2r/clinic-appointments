@@ -10,16 +10,39 @@ import {
   type PanelEvent,
   type SlotChoice,
 } from '@/lib/panel';
-import { getAppointmentById, getSettings, STATUS_LABEL } from '@/lib/data';
+import { getAppointmentById, getSettings, STATUS_LABEL, type Appointment } from '@/lib/data';
 import { formatDateLong, formatTime } from '@/lib/tz';
+import {
+  canActOn,
+  linkChat,
+  panelActor,
+  pendingRole,
+  setPendingRole,
+  staffByChat,
+  staffByPhone,
+  unlinkChat,
+  type PanelActor,
+  type StaffRole,
+} from '@/lib/staff';
+import {
+  ROLE_QUESTION,
+  contactKeyboard,
+  phonePrompt,
+  removeKeyboard,
+  roleButtons,
+  staffHelp,
+  strangerRefusal,
+  welcomeFor,
+} from '@/lib/onboarding';
 
 export const dynamic = 'force-dynamic';
 
 type TelegramUpdate = {
   message?: {
     chat?: { id?: number | string; title?: string };
-    from?: { first_name?: string };
+    from?: { id?: number | string; first_name?: string };
     text?: string;
+    contact?: { phone_number?: string; user_id?: number | string };
   };
   callback_query?: {
     id: string;
@@ -42,24 +65,49 @@ function authorized(request: Request): boolean {
   return request.headers.get('x-telegram-bot-api-secret-token') === secret;
 }
 
-const editedOk = (result: TelegramResult): boolean =>
-  result.ok || /not modified/i.test(result.error ?? '');
+const editedOk = (result: TelegramResult): boolean => result.ok || /not modified/i.test(result.error ?? '');
+const deliveredOk = (result: TelegramResult): boolean => result.ok && !result.skipped;
+
+function auditActor(actor: PanelActor, chatId: string, telegramName: string | null): Actor {
+  if (actor.kind === 'owner') return { kind: 'owner', chatId, name: telegramName };
+  return { kind: actor.kind === 'doctor' ? 'doctor' : 'staff', chatId, name: actor.name };
+}
+
+async function loadFor(actor: PanelActor, id: number) {
+  const appointment = await getAppointmentById(id).catch(() => null);
+  if (!appointment) return { ok: false as const, error: 'notfound' as const };
+  if (!canActOn(actor, appointment)) return { ok: false as const, error: 'not_your_patient' as const, appointment };
+  return { ok: true as const, appointment };
+}
 
 async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
   const query = update.callback_query!;
   const chatId = String(query.message?.chat?.id ?? '');
-  const allowed = await clinicChatId();
+  const messageId = Number(query.message?.message_id ?? 0);
+  const parts = String(query.data ?? '').split(':');
 
-  // Only the clinic's own chat may touch bookings. Everyone else is refused here,
-  // on the server, not merely hidden in the interface.
-  if (!allowed || chatId !== allowed) {
+  /* -- onboarding runs before the staff check: this is how a chat becomes staff -- */
+  if (parts[0] === 'role') {
+    const role: StaffRole = parts[1] === 'doctor' ? 'doctor' : 'staff';
+    await setPendingRole(chatId, role);
+    const sent = await sendTelegram(phonePrompt(role), chatId, undefined, contactKeyboard());
+    await answerCallback(query.id, 'تمام — ابعت رقمك من الزرار');
+    return NextResponse.json({
+      ok: true,
+      action: 'role',
+      role,
+      delivered: deliveredOk(sent),
+      messageId: sent.messageId ?? null,
+    });
+  }
+
+  const actor = await panelActor(chatId);
+  if (!actor) {
     await answerCallback(query.id, 'مش مسموح');
     return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   }
 
-  const parts = String(query.data ?? '').split(':');
-  const messageId = Number(query.message?.message_id ?? 0);
-  const actor: Actor = { kind: 'doctor', chatId, name: query.from?.first_name ?? null };
+  const audit = auditActor(actor, chatId, query.from?.first_name ?? null);
   const settings = await getSettings();
 
   /* ------------------------------------------------ p:<id>:<date>:<start> */
@@ -72,7 +120,13 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
       return NextResponse.json({ ok: false, error: 'bad payload' }, { status: 400 });
     }
 
-    const result = await moveAppointment(id, date, start, { actor }).catch(() => ({
+    const guard = await loadFor(actor, id);
+    if (!guard.ok && guard.error === 'not_your_patient') {
+      await answerCallback(query.id, 'الحجز ده مش عندك', { alert: true });
+      return NextResponse.json({ ok: false, error: 'not_your_patient' }, { status: 403 });
+    }
+
+    const result = await moveAppointment(id, date, start, { actor: audit }).catch(() => ({
       ok: false as const,
       error: 'write_failed' as const,
     }));
@@ -114,7 +168,7 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
         return NextResponse.json({ ok: false, error: result.error, status: appointment?.status ?? null });
       }
       await answerCallback(query.id, 'الحجز مش موجود', { alert: true });
-      return NextResponse.json({ ok: false, error: 'notfound' }, { status: 200 });
+      return NextResponse.json({ ok: false, error: 'notfound' });
     }
 
     const at = new Date().toISOString();
@@ -124,7 +178,7 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
           messageId,
           appointmentMessage(result.appointment, {
             event: 'postpone',
-            actor,
+            actor: audit,
             at,
             clinicName: settings.name,
             previous: result.previous,
@@ -157,12 +211,18 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
     return NextResponse.json({ ok: false, error: 'bad payload' }, { status: 400 });
   }
 
-  if (action === 'refresh') {
-    const appointment = await getAppointmentById(id).catch(() => null);
-    if (!appointment) {
-      await answerCallback(query.id, 'الحجز مش موجود', { alert: true });
-      return NextResponse.json({ ok: false, error: 'notfound' });
+  const guard = await loadFor(actor, id);
+  if (!guard.ok) {
+    if (guard.error === 'not_your_patient') {
+      await answerCallback(query.id, 'الحجز ده مش عندك', { alert: true });
+      return NextResponse.json({ ok: false, error: 'not_your_patient' }, { status: 403 });
     }
+    await answerCallback(query.id, 'الحجز مش موجود', { alert: true });
+    return NextResponse.json({ ok: false, error: 'notfound' });
+  }
+
+  if (action === 'refresh') {
+    const appointment: Appointment = guard.appointment;
     if (messageId) {
       await editMessage(
         chatId,
@@ -176,18 +236,13 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
   }
 
   if (action === 'postpone') {
-    let appointment = null;
+    const appointment = guard.appointment;
     let slots: SlotChoice[] = [];
     try {
-      appointment = await getAppointmentById(id);
       slots = await freeSlotsForPostpone(id, 6);
     } catch {
       await answerCallback(query.id, NOT_RECORDED, { alert: true });
       return NextResponse.json({ ok: false, error: 'write_failed' });
-    }
-    if (!appointment) {
-      await answerCallback(query.id, 'الحجز مش موجود', { alert: true });
-      return NextResponse.json({ ok: false, error: 'notfound' });
     }
     if (!slots.length) {
       await answerCallback(query.id, 'مفيش مواعيد فاضية قريبة — كلم العيادة', { alert: true });
@@ -214,7 +269,7 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
   if (action === 'confirm' || action === 'cancel') {
     const result = await runStaffAction(id, action, {
       reason: action === 'cancel' ? 'إلغاء من تليجرام' : null,
-      actor,
+      actor: audit,
     }).catch(() => ({ ok: false as const, error: 'write_failed' as const }));
 
     if (!result.ok) {
@@ -259,7 +314,7 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
       ? await editMessage(
           chatId,
           messageId,
-          appointmentMessage(result.appointment, { event, actor, at, clinicName: settings.name }),
+          appointmentMessage(result.appointment, { event, actor: audit, at, clinicName: settings.name }),
           panelButtons(result.appointment, { clinicName: settings.name }),
         )
       : { ok: true, skipped: true };
@@ -301,20 +356,81 @@ export async function POST(request: Request) {
   if (!chatId) return NextResponse.json({ ok: true });
 
   const chatKey = String(chatId);
-  const isNew = await rememberChat(chatKey, update.message?.from?.first_name ?? update.message?.chat?.title ?? null);
+  const telegramName = update.message?.from?.first_name ?? update.message?.chat?.title ?? null;
+  const isNew = await rememberChat(chatKey, telegramName);
   const text = update.message?.text ?? '';
-  const allowed = await clinicChatId();
+  const owner = await clinicChatId();
 
-  // A stranger who finds the bot gets told it is the clinic's, and nothing else.
-  if (allowed && chatKey !== allowed) {
-    await sendTelegram('البوت ده للعيادة بس. لو محتاج تحجز، استخدم لينك العيادة.', chatKey);
-    return NextResponse.json({ ok: true, greeted: false, stranger: true });
+  /* The clinic owner's own chat keeps working exactly as before. */
+  if (owner && chatKey === owner) {
+    if (text.startsWith('/start') || isNew) {
+      const result = await sendTelegram(greetingMessage(await greetingName()), chatKey);
+      return NextResponse.json({ ok: true, greeted: true, messageId: result.messageId ?? null });
+    }
+    return NextResponse.json({ ok: true, greeted: false, owner: true });
   }
 
+  /* Already verified: remind them what they get, and nothing about the clinic. */
+  const member = await staffByChat(chatKey);
+  if (member) {
+    const sent = await sendTelegram(staffHelp(member.role as StaffRole, member.name), chatKey);
+    return NextResponse.json({
+      ok: true,
+      staff: member.role,
+      staffId: member.id,
+      delivered: deliveredOk(sent),
+      messageId: sent.messageId ?? null,
+    });
+  }
+
+  /* The verification step: their own phone number, matched against the staff table. */
+  const contact = update.message?.contact;
+  if (contact?.phone_number) {
+    const found = await staffByPhone(contact.phone_number);
+    if (!found) {
+      const sent = await sendTelegram(strangerRefusal(), chatKey, undefined, removeKeyboard());
+      await unlinkChat(chatKey);
+      return NextResponse.json({
+        ok: true,
+        staff: false,
+        refused: true,
+        delivered: deliveredOk(sent),
+        deliveryError: sent.error ?? null,
+      });
+    }
+    await linkChat(chatKey, found.id);
+    const welcome = welcomeFor(found.role as StaffRole, found.name);
+    const sent = await sendTelegram(welcome, chatKey, undefined, removeKeyboard());
+    return NextResponse.json({
+      ok: true,
+      staff: found.role,
+      staffId: found.id,
+      doctorId: found.doctor_id,
+      welcome,
+      delivered: deliveredOk(sent),
+      deliveryError: sent.error ?? null,
+      messageId: sent.messageId ?? null,
+    });
+  }
+
+  const pending = await pendingRole(chatKey);
   if (text.startsWith('/start') || isNew) {
-    const result = await sendTelegram(greetingMessage(await greetingName()), chatKey);
-    return NextResponse.json({ ok: true, greeted: true, messageId: result.messageId ?? null });
+    const sent = await sendTelegram(ROLE_QUESTION, chatKey, roleButtons());
+    return NextResponse.json({
+      ok: true,
+      asked: 'role',
+      delivered: deliveredOk(sent),
+      messageId: sent.messageId ?? null,
+    });
   }
 
-  return NextResponse.json({ ok: true, greeted: false });
+  const sent = pending
+    ? await sendTelegram(phonePrompt(pending), chatKey, undefined, contactKeyboard())
+    : await sendTelegram(ROLE_QUESTION, chatKey, roleButtons());
+  return NextResponse.json({
+    ok: true,
+    asked: pending ? 'phone' : 'role',
+    delivered: deliveredOk(sent),
+    messageId: sent.messageId ?? null,
+  });
 }

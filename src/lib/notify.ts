@@ -8,6 +8,7 @@ import {
   type PanelAppointment,
 } from './panel';
 import { getAppointmentByToken, getSettings } from './data';
+import { clinicChats, doctorChat } from './staff';
 import { whatsappNumber } from './phone';
 import { formatDateLong, formatTime } from './tz';
 
@@ -119,11 +120,21 @@ export async function notifyNewBooking(token: string): Promise<TelegramResult> {
       start_min: Number(appointment.start_min),
     };
     const settings = await getSettings();
-    return await sendTelegram(
-      newBookingMessage(payload),
-      undefined,
-      bookingButtons(payload, settings.name),
-    );
+    const text = newBookingMessage(payload);
+    const buttons = bookingButtons(payload, settings.name);
+
+    // The clinic sees every booking; the doctor also gets his own, in his own chat.
+    const targets = await clinicChats();
+    const own = await doctorChat(payload.doctor_id ?? appointment.doctor_id);
+    if (own && !targets.includes(own)) targets.push(own);
+    if (!targets.length) return await sendTelegram(text, undefined, buttons);
+
+    let first: TelegramResult = { ok: false, error: 'no recipients' };
+    for (const chat of targets) {
+      const result = await sendTelegram(text, chat, buttons);
+      if (!first.ok && !first.skipped) first = result;
+    }
+    return first;
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }
@@ -252,10 +263,36 @@ export async function sendDigest(
       }
     }
 
-    const pushed = await sendTelegram(lines.join('\n'), undefined, buttons);
-    if (pushed.ok && !pushed.skipped) telegramSent = digests.length;
-    telegramMessageId = pushed.messageId;
-    telegramError = pushed.error;
+    const clinicText = lines.join('\n');
+    const clinicTargets = await clinicChats();
+    for (const chat of clinicTargets.length ? clinicTargets : [null]) {
+      const pushed = await sendTelegram(clinicText, chat ?? undefined, buttons);
+      if (pushed.ok && !pushed.skipped) telegramSent += 1;
+      if (telegramMessageId === undefined && pushed.messageId) telegramMessageId = pushed.messageId;
+      if (!pushed.ok) telegramError = pushed.error;
+    }
+
+    // Each doctor gets his own day in his own chat, never the whole clinic's.
+    for (const digest of digests) {
+      const chat = await doctorChat(digest.doctor_id);
+      if (!chat) continue;
+      const own = [
+        digestMessage(dateISO, [{ name: digest.doctor_name, count: digest.count }], digest.count),
+        ...digest.rows.map(
+          (row) =>
+            `• ${escapeHtml(formatTime(Number(row.start_min)))} — ${escapeHtml(row.patient_name)} · <code>${escapeHtml(row.patient_phone)}</code> · ${escapeHtml(row.service_name)}`,
+        ),
+      ].join('\n');
+      const ownButtons: InlineButton[][] = digest.rows
+        .filter((row) => row.status === 'booked')
+        .slice(0, 8)
+        .map((row) => [
+          { text: `✅ ${row.patient_name} ${formatTime(Number(row.start_min))}`, callback_data: `a:confirm:${row.id}` },
+          { text: '⏭', callback_data: `a:postpone:${row.id}` },
+          { text: '✖️', callback_data: `a:cancel:${row.id}` },
+        ]);
+      await sendTelegram(own, chat, ownButtons);
+    }
   }
 
   return {

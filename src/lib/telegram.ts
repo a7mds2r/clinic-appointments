@@ -46,7 +46,12 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-export async function sendTelegram(text: string, targetChatId?: string, buttons?: InlineButton[][]): Promise<TelegramResult> {
+export async function sendTelegram(
+  text: string,
+  targetChatId?: string,
+  buttons?: InlineButton[][],
+  keyboard?: Record<string, unknown>,
+): Promise<TelegramResult> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = targetChatId ?? (await resolveChatId());
   if (!token || !chatId) {
@@ -62,7 +67,7 @@ export async function sendTelegram(text: string, targetChatId?: string, buttons?
         text,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
-        reply_markup: buttons && buttons.length ? { inline_keyboard: buttons } : undefined,
+        reply_markup: keyboard ?? (buttons && buttons.length ? { inline_keyboard: buttons } : undefined),
       }),
     });
     const body = (await response.json().catch(() => ({}))) as { ok?: boolean; description?: string; result?: { message_id?: number } };
