@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
+import ScrollRow from '@/components/scroll-row';
 import { Icon, SOLO_STEP_NAMES, Steps, TopBar } from '@/components/chrome';
 import {
   getClinicShape,
@@ -70,7 +71,7 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
         {shape.solo ? '' : ` · ${doctor.name}`}
       </p>
 
-      <div className="days">
+      <ScrollRow className="days" label="أيام الشهر">
         {days.map((day) => {
           const count = slotsByDay.get(day)?.length ?? 0;
           const isOn = day === selected;
@@ -89,7 +90,7 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
             </Link>
           );
         })}
-      </div>
+      </ScrollRow>
 
       <div className="label" style={{ marginTop: 22 }}>{formatDateLong(selected)}</div>
 

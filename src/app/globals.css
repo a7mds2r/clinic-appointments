@@ -271,8 +271,35 @@ a.row:active { transform: scale(.995); }
   padding: 2px 2px 8px;
   scrollbar-width: none;
   scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
 }
 .days::-webkit-scrollbar { display: none; }
+
+/* A strip that can still scroll gets a soft edge on that side, so a cut chip
+   reads as "more this way" instead of a broken row. */
+.scroll-row { position: relative; }
+.scroll-row::before,
+.scroll-row::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 10px;
+  width: 36px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .18s ease;
+  z-index: 1;
+}
+.scroll-row.has-more::after {
+  opacity: 1;
+  left: -2px;
+  background: linear-gradient(to right, var(--paper) 18%, rgba(245, 247, 246, 0));
+}
+.scroll-row.has-before::before {
+  opacity: 1;
+  right: -2px;
+  background: linear-gradient(to left, var(--paper) 18%, rgba(245, 247, 246, 0));
+}
 .day {
   flex: 0 0 auto; min-width: 64px;
   scroll-snap-align: center;
