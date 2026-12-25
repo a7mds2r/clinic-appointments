@@ -3,7 +3,7 @@
  * Same shape as the mail layer: one function, provider decided by env, so the
  * booking and digest code never talks to the network directly.
  */
-export type TelegramResult = { ok: boolean; skipped?: boolean; error?: string };
+export type TelegramResult = { ok: boolean; skipped?: boolean; error?: string; messageId?: number };
 
 export function telegramConfigured(): boolean {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
@@ -34,11 +34,11 @@ export async function sendTelegram(text: string): Promise<TelegramResult> {
         disable_web_page_preview: true,
       }),
     });
-    const body = (await response.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+    const body = (await response.json().catch(() => ({}))) as { ok?: boolean; description?: string; result?: { message_id?: number } };
     if (!response.ok || body?.ok === false) {
       return { ok: false, error: body?.description || `HTTP ${response.status}` };
     }
-    return { ok: true };
+    return { ok: true, messageId: body?.result?.message_id };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }

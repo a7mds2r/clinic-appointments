@@ -150,11 +150,13 @@ export async function buildDigests(dateISO: string): Promise<DoctorDigest[]> {
   return [...byDoctor.values()];
 }
 
-export async function sendDigest(dateISO: string): Promise<SendReport & { skippedNoEmail: number; telegramSent: number }> {
+export async function sendDigest(dateISO: string): Promise<SendReport & { skippedNoEmail: number; telegramSent: number; telegramMessageId?: number; telegramError?: string }> {
   const digests = await buildDigests(dateISO);
   const items: SendReport['items'] = [];
   let skippedNoEmail = 0;
   let telegramSent = 0;
+  let telegramMessageId: number | undefined;
+  let telegramError: string | undefined;
   for (const digest of digests) {
     if (!digest.email) {
       skippedNoEmail += 1;
@@ -168,6 +170,8 @@ export async function sendDigest(dateISO: string): Promise<SendReport & { skippe
     const text = ['📋 <b>مواعيد النهاردة</b>', ...digests.map((digest) => escapeHtml(digest.text))].join('\n\n');
     const pushed = await sendTelegram(text);
     if (pushed.ok && !pushed.skipped) telegramSent = digests.length;
+    telegramMessageId = pushed.messageId;
+    telegramError = pushed.error;
   }
   return {
     date: dateISO,
@@ -176,6 +180,8 @@ export async function sendDigest(dateISO: string): Promise<SendReport & { skippe
     failed: items.filter((item) => !item.ok).length,
     skippedNoEmail,
     telegramSent,
+    telegramMessageId,
+    telegramError,
     items,
   };
 }

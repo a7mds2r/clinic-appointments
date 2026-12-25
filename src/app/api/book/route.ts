@@ -41,9 +41,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    await notifyNewBooking(result.token);
-  } catch {
-    // a notification failure must never lose a booking
+    const pushed = await notifyNewBooking(result.token);
+    console.log(
+      `[notify] booking=${result.token} telegram_ok=${pushed.ok} telegram_id=${pushed.messageId ?? '-'} error=${pushed.error ?? '-'}`,
+    );
+  } catch (error) {
+    console.log(`[notify] booking=${result.token} telegram_throw=${(error as Error).message}`);
   }
 
   const done = new URL('/book/done', request.url);
