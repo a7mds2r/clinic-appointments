@@ -46,7 +46,7 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-export async function sendTelegram(text: string, targetChatId?: string): Promise<TelegramResult> {
+export async function sendTelegram(text: string, targetChatId?: string, buttons?: InlineButton[][]): Promise<TelegramResult> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = targetChatId ?? (await resolveChatId());
   if (!token || !chatId) {
@@ -62,6 +62,7 @@ export async function sendTelegram(text: string, targetChatId?: string): Promise
         text,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
+        reply_markup: buttons && buttons.length ? { inline_keyboard: buttons } : undefined,
       }),
     });
     const body = (await response.json().catch(() => ({}))) as { ok?: boolean; description?: string; result?: { message_id?: number } };
@@ -71,5 +72,52 @@ export async function sendTelegram(text: string, targetChatId?: string): Promise
     return { ok: true, messageId: body?.result?.message_id };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
+  }
+}
+
+export type InlineButton = { text: string; callback_data?: string; url?: string };
+
+export async function answerCallback(callbackQueryId: string, text: string): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) {
+    console.log(`[telegram:console] answer "${text}"`);
+    return;
+  }
+  await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ callback_query_id: callbackQueryId, text, show_alert: false }),
+  }).catch(() => undefined);
+}
+
+export async function editMessage(chatId: string, messageId: number, text: string, buttons?: InlineButton[][]): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return;
+  await fetch(`https://api.telegram.org/bot${token}/editMessageText`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId,
+      message_id: messageId,
+      text,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: buttons ? { inline_keyboard: buttons } : undefined,
+    }),
+  }).catch(() => undefined);
+}
+
+/** The one chat allowed to see and touch bookings: the configured clinic chat. */
+export async function clinicChatId(): Promise<string | null> {
+  const fromEnv = process.env.TELEGRAM_CHAT_ID;
+  if (fromEnv) return String(fromEnv);
+  try {
+    const { q1 } = await import('./db');
+    const row = await q1<{ chat_id: string }>(
+      'select chat_id from telegram_chats order by created_at asc limit 1',
+    );
+    return row ? String(row.chat_id) : null;
+  } catch {
+    return null;
   }
 }

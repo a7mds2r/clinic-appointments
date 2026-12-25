@@ -155,6 +155,7 @@ describe('telegram', () => {
 
   it('بتهرّب الأقواس عشان تليجرام ميفسرهاش كوسوم', () => {
     const text = newBookingMessage({
+      id: 1,
       patient_name: 'أحمد <b>',
       patient_phone: '01012345678',
       service_name: 'كشف أسنان',
@@ -206,9 +207,9 @@ describe('ملخص آخر اليوم', () => {
     await addAppointment({ name: 'حضر', doctor: 1, status: 'completed', start: 1020 });
     await addAppointment({ name: 'غاب', doctor: 2, status: 'no_show', start: 1080 });
     const text = daySummaryMessage(await buildDaySummary(tomorrow));
-    expect(text).toContain('ملخص اليوم');
-    expect(text).toContain('حضروا: <b>1</b>');
-    expect(text).toContain('مفيش حضور: <b>1</b>');
+    expect(text).toContain('ملخص النهاردة');
+    expect(text).toContain('1 حضروا');
+    expect(text).toContain('مفيش حضور: 1');
     expect(text).toContain('د. سارة');
     expect(text).toContain('د. محمود');
   });
@@ -216,7 +217,7 @@ describe('ملخص آخر اليوم', () => {
   it('يوم فاضي بيقول مفيش حجوزات', async () => {
     const text = daySummaryMessage(await buildDaySummary(tomorrow));
     expect(text).toContain('مفيش حجوزات');
-    expect(text).toContain('إجمالي الحجوزات: <b>0</b>');
+    expect(text).toContain('0 حجز');
   });
 
   it('ملخص الصبح فيه رقم تليفون كل مريض وإجمالي اليوم', async () => {

@@ -11,7 +11,7 @@ import {
 } from './data';
 import { normalizePhone } from './phone';
 import { isBookableSlot, slotsForDay } from './slots';
-import { diffDays, isISODate, localNow, weekdayOfISO } from './tz';
+import { addDaysISO, diffDays, isISODate, localNow, weekdayOfISO } from './tz';
 
 export type BookingError =
   | 'name'
@@ -25,6 +25,8 @@ export type BookingError =
   | 'past'
   | 'lead'
   | 'conflict'
+  | 'limit'
+  | 'busy'
   | 'unknown';
 
 export const BOOKING_ERROR: Record<BookingError, string> = {
@@ -39,6 +41,8 @@ export const BOOKING_ERROR: Record<BookingError, string> = {
   past: 'اليوم ده عدّى.',
   lead: 'الميعاد قريب جدًا. اختار ميعاد بعده بنص ساعة على الأقل.',
   conflict: 'الميعاد ده اتحجز حالًا. اختار ميعاد تاني.',
+  limit: 'عندك حجوزات مفتوحة كتير بنفس الرقم. كلم العيادة لو محتاج أكتر.',
+  busy: 'محاولات كتير في وقت قصير. استنى شوية وجرب تاني.',
   unknown: 'حصلت مشكلة، جرّب تاني.',
 };
 
@@ -179,4 +183,56 @@ export async function freeSlots(doctorId: number, dateISO: string) {
   const ranges = await getRanges(doctorId, weekdayOfISO(dateISO));
   const taken = await getTakenStarts(doctorId, dateISO);
   return slotsForDay(ranges, settings.slot_minutes, taken, minStartFor(dateISO, settings.lead_minutes));
+}
+
+/* ---------------------------------------------------------------- postponing */
+
+export type PostponeResult =
+  | { ok: true; date: string; startMin: number }
+  | { ok: false; error: 'notfound' | 'closed' | 'full' };
+
+/**
+ * Moves an appointment to the next free slot for the same doctor:
+ * later the same day first, then the following days inside the booking window.
+ */
+export async function postponeAppointment(id: number): Promise<PostponeResult> {
+  const { getAppointmentById, getWeekRanges, getTakenInRange } = await import('./data');
+  const appointment = await getAppointmentById(Number(id));
+  if (!appointment) return { ok: false, error: 'notfound' };
+  if (['cancelled', 'completed', 'no_show'].includes(appointment.status)) {
+    return { ok: false, error: 'closed' };
+  }
+
+  const settings = await getSettings();
+  const week = await getWeekRanges(Number(appointment.doctor_id));
+  const now = localNow();
+  const startDate = appointment.appt_date < now.date ? now.date : appointment.appt_date;
+  const lastDate = addDaysISO(now.date, settings.booking_window_days);
+  const taken = await getTakenInRange(Number(appointment.doctor_id), startDate, lastDate);
+
+  for (let offset = 0; offset <= settings.booking_window_days; offset += 1) {
+    const date = addDaysISO(startDate, offset);
+    if (date > lastDate) break;
+    const ranges = week[weekdayOfISO(date)] ?? [];
+    if (!ranges.length) continue;
+
+    const from =
+      date === appointment.appt_date
+        ? Number(appointment.start_min) + settings.slot_minutes
+        : minStartFor(date, settings.lead_minutes, now);
+    const free = slotsForDay(ranges, settings.slot_minutes, taken[date] ?? [], from);
+    const slot = free[0];
+    if (!slot) continue;
+
+    await q(
+      `update appointments
+       set appt_date = $2::date, start_min = $3, end_min = $4, updated_at = now(),
+           reminder_sent_at = null, status = case when status = 'confirmed' then 'confirmed' else 'booked' end
+       where id = $1`,
+      [appointment.id, date, slot.start_min, slot.start_min + settings.slot_minutes],
+    );
+    return { ok: true, date, startMin: slot.start_min };
+  }
+
+  return { ok: false, error: 'full' };
 }

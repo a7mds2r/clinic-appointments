@@ -85,6 +85,13 @@ alter table appointments add column if not exists patient_email text;
 alter table appointments add column if not exists reminder_sent_at timestamptz;
 alter table appointments add column if not exists confirmation_sent_at timestamptz;
 
+create table if not exists booking_attempts (
+  id serial primary key,
+  ip text,
+  phone text,
+  created_at timestamptz not null default now()
+);
+
 create table if not exists telegram_chats (
   chat_id text primary key,
   name text,
