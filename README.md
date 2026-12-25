@@ -6,6 +6,35 @@ Live demo: https://clinic-appointments-delta.vercel.app
 Clinic screen: `/clinic` (demo login `01000000001` / `clinic1234`)
 Telegram bot: `@HagzakBot`
 
+## Screenshots
+
+![Patient home page in light mode](docs/screenshots/patient-home-light.png)
+
+*The patient home page: the clinic's services and opening hours, with one button to start a booking.*
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/slot-picker-mobile.png" alt="Slot picker on a phone" width="100%"></td>
+<td width="50%"><img src="docs/screenshots/telegram-alert.png" alt="Booking alert in Telegram" width="100%"></td>
+</tr>
+<tr>
+<td><em>The slot picker on a phone: only slots that are genuinely free, grouped by morning and evening.</em></td>
+<td><em>A new booking as it lands in Telegram, with its four action buttons. Rendered from the exact message the bot sends.</em></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/patient-home-dark.png" alt="Patient home in dark mode" width="100%"></td>
+<td><img src="docs/screenshots/clinic-day-dark.png" alt="Clinic day view in dark mode" width="100%"></td>
+</tr>
+<tr>
+<td><em>Dark mode, chosen with the toggle and remembered between visits.</em></td>
+<td><em>The clinic's day view in dark mode: stats, appointments and their actions.</em></td>
+</tr>
+</table>
+
+![Clinic day view on a desktop screen](docs/screenshots/clinic-day-light.png)
+
+*The clinic screen on a desktop: the day's appointments with confirm, attended, no-show, cancel and WhatsApp actions.*
+
 ---
 
 ## The problem it solves
@@ -250,6 +279,7 @@ src/lib/notify.ts          booking alerts, digests, reminders
 src/lib/telegram.ts        the Telegram transport
 src/lib/limits.ts          per-phone and per-IP caps
 tests/                     108 tests, all against a real database
+docs/screenshots/          the images used in this README
 ```
 
 ## Testing
