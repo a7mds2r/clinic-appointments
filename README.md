@@ -8,18 +8,38 @@ Telegram bot: `@HagzakBot`
 
 ## Screenshots
 
-![Patient home page in light mode](docs/screenshots/patient-home-light.png)
+Everything below is a screenshot of the live deployment, except the Telegram messages: capturing the real chat needs a phone login, so those three are rendered from the exact text the bot sends.
 
-*The patient home page: the clinic's services and opening hours, with one button to start a booking.*
+**The booking flow, recorded on a phone**, pick a service, pick a slot, fill the details, get the reference:
+
+![The booking flow: service, slot, details, confirmation](docs/screenshots/booking-flow.gif)
+
+*About ten seconds on the live site. The reference `BFUG6G` on the last frame was a real booking made while recording; it was deleted from the database afterwards.*
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/slot-picker-mobile.png" alt="Slot picker on a phone" width="100%"></td>
-<td width="50%"><img src="docs/screenshots/telegram-alert.png" alt="Booking alert in Telegram" width="100%"></td>
+<td width="50%"><img src="docs/screenshots/booking-confirmation.png" alt="Booking confirmation with the reference number" width="100%"></td>
+<td width="50%"><img src="docs/screenshots/appointment-page.png" alt="The patient's appointment page with the cancel button" width="100%"></td>
 </tr>
 <tr>
-<td><em>The slot picker on a phone: only slots that are genuinely free, grouped by morning and evening.</em></td>
-<td><em>A new booking as it lands in Telegram, with its four action buttons. Rendered from the exact message the bot sends.</em></td>
+<td><em>The confirmation page: the reference number the patient quotes on the phone.</em></td>
+<td><em>The same booking's own page, where the patient cancels or calls the clinic.</em></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/clinic-signin.png" alt="Clinic sign-in page" width="100%"></td>
+<td><img src="docs/screenshots/clinic-day-light.png" alt="Clinic day view on a desktop" width="100%"></td>
+</tr>
+<tr>
+<td><em>Staff sign in with the phone number and password the clinic gave them, no email, no app.</em></td>
+<td><em>The clinic's day view: the day's appointments with confirm, attended, no-show, cancel and WhatsApp.</em></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/patient-home-light.png" alt="Patient home page in light mode" width="100%"></td>
+<td><img src="docs/screenshots/slot-picker-mobile.png" alt="Slot picker on a phone" width="100%"></td>
+</tr>
+<tr>
+<td><em>The patient home page: the clinic's services and hours, one button to start.</em></td>
+<td><em>The slot picker: only slots that are genuinely free, grouped by morning and evening.</em></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/patient-home-dark.png" alt="Patient home in dark mode" width="100%"></td>
@@ -27,13 +47,30 @@ Telegram bot: `@HagzakBot`
 </tr>
 <tr>
 <td><em>Dark mode, chosen with the toggle and remembered between visits.</em></td>
-<td><em>The clinic's day view in dark mode: stats, appointments and their actions.</em></td>
+<td><em>The clinic's day view in dark mode.</em></td>
 </tr>
 </table>
 
-![Clinic day view on a desktop screen](docs/screenshots/clinic-day-light.png)
+**What the clinic sees in Telegram**, rendered from the exact text the bot sends:
 
-*The clinic screen on a desktop: the day's appointments with confirm, attended, no-show, cancel and WhatsApp actions.*
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/telegram-alert.png" alt="New booking alert in Telegram" width="100%"></td>
+<td width="50%"><img src="docs/screenshots/telegram-welcome.png" alt="The bot's welcome message to a doctor" width="100%"></td>
+</tr>
+<tr>
+<td><em>A new booking as it lands: patient, service, doctor, phone, reference, and the action buttons.</em></td>
+<td><em>What a doctor gets when he connects his phone: what the bot will send him.</em></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/telegram-digest.png" alt="The morning digest in Telegram" width="100%"></td>
+<td><img src="docs/screenshots/telegram-day-summary.png" alt="The end-of-day summary in Telegram" width="100%"></td>
+</tr>
+<tr>
+<td><em>The 8 AM digest: today's schedule, with confirm, postpone and cancel on every line.</em></td>
+<td><em>The evening summary: how the day actually went.</em></td>
+</tr>
+</table>
 
 ---
 
