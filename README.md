@@ -2,7 +2,7 @@
 
 A production-shaped appointment system for a single-doctor clinic, in Arabic and right-to-left, built mobile-first. Patients book from their phone in under a minute; the clinic runs the day from a web screen or straight from Telegram.
 
-Live demo: https://clinic-appointments-delta.vercel.app
+Live demo: https://clinicappointments.vercel.app
 Clinic screen: `/clinic` (demo login `01000000001` / `clinic1234`)
 Telegram bot: `@HagzakBot`
 
