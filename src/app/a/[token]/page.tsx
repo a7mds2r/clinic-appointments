@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WhatsAppFab from '@/components/whatsapp-fab';
 import { notFound } from 'next/navigation';
 import { Icon, StatusPill, TopBar } from '@/components/chrome';
 import { bookingRef } from '@/lib/booking';
@@ -92,6 +93,7 @@ export default async function AppointmentPage({ params, searchParams }: Props) {
       <p className="note center" style={{ marginTop: 22 }}>
         احتفظ بالصفحة دي. تقدر تفتحها في أي وقت تشوف حالة الحجز أو تلغيه.
       </p>
+      <WhatsAppFab />
     </div>
   );
 }

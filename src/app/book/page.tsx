@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WhatsAppFab from '@/components/whatsapp-fab';
 import { Icon, Steps, TopBar, serviceIcon } from '@/components/chrome';
 import { getServices } from '@/lib/data';
 
@@ -33,6 +34,7 @@ export default async function ChooseServicePage() {
           ))}
         </div>
       )}
+      <WhatsAppFab />
     </div>
   );
 }

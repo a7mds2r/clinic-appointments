@@ -1,5 +1,7 @@
 import { q } from './db';
 import { sendMail, type MailResult } from './mail';
+import { escapeHtml, sendTelegram, type TelegramResult } from './telegram';
+import { getAppointmentByToken } from './data';
 import { formatDateLong, formatTime } from './tz';
 
 export function baseUrl(): string {
@@ -148,10 +150,11 @@ export async function buildDigests(dateISO: string): Promise<DoctorDigest[]> {
   return [...byDoctor.values()];
 }
 
-export async function sendDigest(dateISO: string): Promise<SendReport & { skippedNoEmail: number }> {
+export async function sendDigest(dateISO: string): Promise<SendReport & { skippedNoEmail: number; telegramSent: number }> {
   const digests = await buildDigests(dateISO);
   const items: SendReport['items'] = [];
   let skippedNoEmail = 0;
+  let telegramSent = 0;
   for (const digest of digests) {
     if (!digest.email) {
       skippedNoEmail += 1;
@@ -160,12 +163,53 @@ export async function sendDigest(dateISO: string): Promise<SendReport & { skippe
     const result = await sendMail({ to: digest.email, subject: digest.subject, text: digest.text });
     items.push({ id: digest.doctor_id, to: digest.email, ok: result.ok, error: result.error });
   }
+
+  if (digests.length > 0) {
+    const text = ['📋 <b>مواعيد النهاردة</b>', ...digests.map((digest) => escapeHtml(digest.text))].join('\n\n');
+    const pushed = await sendTelegram(text);
+    if (pushed.ok && !pushed.skipped) telegramSent = digests.length;
+  }
   return {
     date: dateISO,
     total: digests.length,
     sent: items.filter((item) => item.ok).length,
     failed: items.filter((item) => !item.ok).length,
     skippedNoEmail,
+    telegramSent,
     items,
   };
+}
+
+export type NotifyAppointment = {
+  patient_name: string;
+  patient_phone: string;
+  service_name: string;
+  doctor_name: string;
+  appt_date: string;
+  start_min: number;
+  token: string;
+};
+
+/** Telegram text for a brand new booking. */
+export function newBookingMessage(appointment: NotifyAppointment): string {
+  return [
+    '🩺 <b>حجز جديد</b>',
+    `المريض: ${escapeHtml(appointment.patient_name)}`,
+    `الموبايل: ${escapeHtml(appointment.patient_phone)}`,
+    `الخدمة: ${escapeHtml(appointment.service_name)}`,
+    `الميعاد: ${escapeHtml(formatDateLong(appointment.appt_date))} — ${escapeHtml(formatTime(Number(appointment.start_min)))}`,
+    `الدكتور: ${escapeHtml(appointment.doctor_name)}`,
+    `رقم الحجز: ${escapeHtml(appointment.token.slice(0, 6).toUpperCase())}`,
+  ].join('\n');
+}
+
+/** Pushes a new booking to Telegram. Never throws: a notification must not break a booking. */
+export async function notifyNewBooking(token: string): Promise<TelegramResult> {
+  try {
+    const appointment = await getAppointmentByToken(token);
+    if (!appointment) return { ok: false, error: 'appointment not found' };
+    return await sendTelegram(newBookingMessage(appointment));
+  } catch (error) {
+    return { ok: false, error: (error as Error).message };
+  }
 }

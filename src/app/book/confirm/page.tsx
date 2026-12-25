@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
 import { Icon, Steps, TopBar } from '@/components/chrome';
 import { BOOKING_ERROR, freeSlots, type BookingError } from '@/lib/booking';
@@ -128,6 +129,7 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
       <p className="note center" style={{ marginTop: 18 }}>
         بالحجز أنت موافق إن العيادة تتواصل معاك على الرقم ده بخصوص الميعاد.
       </p>
+      <WhatsAppFab />
     </div>
   );
 }

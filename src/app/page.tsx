@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WhatsAppFab from '@/components/whatsapp-fab';
 import { Icon, TopBar, serviceIcon } from '@/components/chrome';
 import { getServices, getSettings, getWeekHours } from '@/lib/data';
 import { formatTime, weekdayName } from '@/lib/tz';
@@ -85,6 +86,7 @@ export default async function HomePage() {
       <p className="note center" style={{ marginTop: 30 }}>
         عايز تلغي ميعاد؟ افتح اللينك اللي ظهرلك وقت الحجز.
       </p>
+      <WhatsAppFab />
     </div>
   );
 }

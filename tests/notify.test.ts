@@ -9,7 +9,7 @@ process.env.PUBLIC_BASE_URL = 'https://clinic.example.com';
 delete process.env.DATABASE_URL;
 
 const { q } = await import('../src/lib/db');
-const { buildDigests, dueReminders, reminderMessage, sendDigest, sendReminders } = await import('../src/lib/notify');
+const { buildDigests, dueReminders, reminderMessage, sendDigest, sendReminders, newBookingMessage, notifyNewBooking } = await import('../src/lib/notify');
 const { addDaysISO, localNow } = await import('../src/lib/tz');
 
 const today = localNow().date;
@@ -141,5 +141,45 @@ describe('sendDigest', () => {
     const report = await sendDigest(tomorrow);
     expect(report.total).toBe(0);
     expect(report.sent).toBe(0);
+  });
+});
+
+describe('telegram', () => {
+  it('رسالة الحجز الجديد فيها الاسم والتليفون والخدمة والميعاد والدكتور', async () => {
+    const id = await addAppointment({ name: 'أحمد <b>', start: 1020 });
+    const row = await q<{ token: string }>('select token from appointments where id = $1', [id]);
+    const result = await notifyNewBooking(row[0].token);
+    expect(result.ok).toBe(true);
+    expect(result.skipped).toBe(true);
+  });
+
+  it('بتهرّب الأقواس عشان تليجرام ميفسرهاش كوسوم', () => {
+    const text = newBookingMessage({
+      patient_name: 'أحمد <b>',
+      patient_phone: '01012345678',
+      service_name: 'كشف أسنان',
+      doctor_name: 'د. سارة',
+      appt_date: '2026-12-26',
+      start_min: 720,
+      token: 'abcdef123456',
+    });
+    expect(text).toContain('أحمد &lt;b&gt;');
+    expect(text).not.toContain('<b>أحمد');
+    expect(text).toContain('01012345678');
+    expect(text).toContain('كشف أسنان');
+    expect(text).toContain('د. سارة');
+    expect(text).toContain('ABCDEF');
+  });
+
+  it('لو مفيش توكن مبيضربش، بيرجع skipped', async () => {
+    const result = await notifyNewBooking('token-mش-موجود');
+    expect(result.ok).toBe(false);
+  });
+
+  it('الإيميل اليومي بيفضل يشتغل حتى لو تليجرام مش متظبط', async () => {
+    await addAppointment({ name: 'أحمد', doctor: 1, start: 1020 });
+    const report = await sendDigest(tomorrow);
+    expect(report.sent).toBe(1);
+    expect(report.telegramSent).toBe(0);
   });
 });

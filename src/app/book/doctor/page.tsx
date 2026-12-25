@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
 import { Icon, Steps, TopBar } from '@/components/chrome';
 import { getDoctors, getService } from '@/lib/data';
@@ -57,6 +58,7 @@ export default async function ChooseDoctorPage({ searchParams }: { searchParams:
           ))}
         </div>
       )}
+      <WhatsAppFab />
     </div>
   );
 }

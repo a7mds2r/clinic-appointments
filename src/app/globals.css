@@ -459,3 +459,28 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.7; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- floating whatsapp ---------- */
+.wa-fab {
+  position: fixed;
+  inset-inline-start: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-radius: 999px;
+  background: #128c7e;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 10px 24px -10px rgba(18, 140, 126, .8), 0 2px 6px rgba(11, 31, 36, .12);
+  transition: transform .08s ease, background .15s ease;
+}
+.wa-fab:hover { background: #0f7a6d; }
+.wa-fab:active { transform: translateY(1px); }
+@media (max-width: 420px) {
+  .wa-fab span { display: none; }
+  .wa-fab { padding: 13px; }
+}

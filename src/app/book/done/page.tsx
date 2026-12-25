@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WhatsAppFab from '@/components/whatsapp-fab';
 import { notFound } from 'next/navigation';
 import { Icon, TopBar } from '@/components/chrome';
 import { bookingRef } from '@/lib/booking';
@@ -70,6 +71,7 @@ export default async function DonePage({ searchParams }: { searchParams: Promise
       <p className="note center" style={{ marginTop: 22 }}>
         احفظ صفحة التفاصيل عشان تقدر تلغي الميعاد لو اتغير ظرفك.
       </p>
+      <WhatsAppFab />
     </div>
   );
 }

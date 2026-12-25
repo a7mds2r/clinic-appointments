@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAppointment } from '@/lib/booking';
+import { notifyNewBooking } from '@/lib/notify';
 
 export async function POST(request: Request) {
   const form = await request.formData();
@@ -37,6 +38,12 @@ export async function POST(request: Request) {
     if (email) back.searchParams.set('email', email);
     if (notes) back.searchParams.set('notes', notes);
     return NextResponse.redirect(back, 303);
+  }
+
+  try {
+    await notifyNewBooking(result.token);
+  } catch {
+    // a notification failure must never lose a booking
   }
 
   const done = new URL('/book/done', request.url);

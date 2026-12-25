@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
 import { Icon, Steps, TopBar } from '@/components/chrome';
 import {
@@ -126,6 +127,7 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
           </p>
         </>
       )}
+      <WhatsAppFab />
     </div>
   );
 }
