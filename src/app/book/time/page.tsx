@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
 import ScrollRow from '@/components/scroll-row';
@@ -15,6 +16,12 @@ import {
 } from '@/lib/data';
 import { slotsForDay, type Slot } from '@/lib/slots';
 import { addDaysISO, formatDateLong, isISODate, localNow, weekdayOfISO, weekdayName } from '@/lib/tz';
+
+export const metadata: Metadata = {
+  title: 'اختار الميعاد',
+  description: 'المواعيد الفاضية في العيادة، محدثة من قاعدة البيانات.',
+  robots: { index: false, follow: true },
+};
 
 export const dynamic = 'force-dynamic';
 
@@ -110,7 +117,7 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
         <>
           {morning.length > 0 ? (
             <section className="slot-group">
-              <h3>صباحًا</h3>
+              <h2>صباحًا</h2>
               <div className="slots">
                 {morning.map((slot) => (
                   <Link key={slot.start_min} href={slotLink(slot)} className="slot">{slot.time}</Link>
@@ -120,7 +127,7 @@ export default async function ChooseTimePage({ searchParams }: { searchParams: P
           ) : null}
           {evening.length > 0 ? (
             <section className="slot-group">
-              <h3>مساءً</h3>
+              <h2>مساءً</h2>
               <div className="slots">
                 {evening.map((slot) => (
                   <Link key={slot.start_min} href={slotLink(slot)} className="slot">{slot.time}</Link>

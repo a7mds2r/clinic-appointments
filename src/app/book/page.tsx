@@ -1,7 +1,14 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { Icon, SOLO_STEP_NAMES, Steps, TopBar, serviceIcon } from '@/components/chrome';
 import { getClinicShape, getServices } from '@/lib/data';
+
+export const metadata: Metadata = {
+  title: 'اختار الخدمة',
+  description: 'اختار الخدمة اللي محتاجها واعرض المواعيد الفاضية في العيادة.',
+  alternates: { canonical: '/book' },
+};
 
 export const dynamic = 'force-dynamic';
 

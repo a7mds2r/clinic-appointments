@@ -192,7 +192,11 @@ const NEXT_STATUS: Record<StaffAction, string> = {
 
 export type StaffOutcome =
   | { ok: true; appointment: Appointment; previous: { status: string; date: string; startMin: number } }
-  | { ok: false; error: 'notfound' | 'closed' | 'unchanged' | 'write_failed'; appointment?: Appointment };
+  | {
+      ok: false;
+      error: 'notfound' | 'closed' | 'unchanged' | 'write_failed' | 'conflict';
+      appointment?: Appointment;
+    };
 
 /**
  * The one path a staff action takes, whether it came from the site or from the
@@ -212,7 +216,10 @@ export async function runStaffAction(
     const current = await getAppointmentById(Number(id));
     if (!current) return { ok: false, error: 'notfound' };
     if (current.status === status) return { ok: false, error: 'unchanged', appointment: current };
-    if (['cancelled', 'completed', 'no_show'].includes(current.status)) {
+    // A finished booking is closed to every change except "إرجاع", which puts it
+    // back on the day - that is the whole point of the button.
+    const finished = ['cancelled', 'completed', 'no_show'].includes(current.status);
+    if (finished && action !== 'reopen') {
       return { ok: false, error: 'closed', appointment: current };
     }
 
@@ -250,6 +257,10 @@ export async function runStaffAction(
       previous: { status: current.status, date: current.appt_date, startMin: Number(current.start_min) },
     };
   } catch (error) {
+    // Reopening a booking whose slot was taken again: say so, do not pretend it worked.
+    if ((error as { code?: string }).code === '23505') {
+      return { ok: false, error: 'conflict' };
+    }
     if ((error as Error).message === 'conflict') {
       const latest = await getAppointmentById(Number(id)).catch(() => null);
       if (!latest) return { ok: false, error: 'notfound' };

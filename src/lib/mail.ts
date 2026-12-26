@@ -36,7 +36,8 @@ export async function sendMail(mail: Mail): Promise<MailResult> {
   const html = mail.html ?? toHtml(mail.text);
 
   if (provider === 'console') {
-    console.log(`[mail:console] to=${mail.to} subject=${mail.subject}`);
+    const masked = mail.to.replace(/^(.)[^@]*(@.*)$/, '$1***$2');
+    console.log(`[mail:console] to=${masked} subject=${mail.subject}`);
     return { ok: true, provider, id: 'console' };
   }
 

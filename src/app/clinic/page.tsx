@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import ThemeToggle from '@/components/theme-toggle';
 import { Icon, StatusPill } from '@/components/chrome';
 import { requireStaff } from '@/lib/auth-server';
@@ -6,9 +7,22 @@ import { STATUS_LABEL, getClinicShape, getDayAppointments, getDayStats, getSetti
 import { isMobile, prettyPhone, whatsappNumber } from '@/lib/phone';
 import { addDaysISO, formatDateLong, formatTime, isISODate, localNow } from '@/lib/tz';
 
+export const metadata: Metadata = {
+  title: 'شاشة العيادة',
+  robots: { index: false, follow: false },
+};
+
 export const dynamic = 'force-dynamic';
 
-type Search = { date?: string };
+type Search = { date?: string; error?: string };
+
+/** What the day view says when a staff action did not land. */
+const ACTION_ERROR: Record<string, string> = {
+  notfound: 'الحجز ده مش موجود.',
+  closed: 'الحجز ده مقفول ومينفعش يتغير من هنا.',
+  conflict: 'الميعاد ده اتحجز تاني، فمينفعش الحجز يرجع للميعاد القديم.',
+  write_failed: 'التعديل متسجلش في الموقع. جرّب تاني.',
+};
 
 function Action({ label, action, appointment, tone, icon }: {
   label: string;
@@ -141,6 +155,12 @@ export default async function ClinicDayPage({ searchParams }: { searchParams: Pr
           </form>
         </div>
       </header>
+
+      {sp.error ? (
+        <div className="alert alert-error" style={{ marginBottom: 14 }}>
+          {ACTION_ERROR[sp.error] ?? 'حصلت مشكلة، جرّب تاني.'}
+        </div>
+      ) : null}
 
       <div className="statbar">
         <div className="stat"><div className="stat-n">{stats.total}</div><div className="stat-l">إجمالي الحجوزات</div></div>

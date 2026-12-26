@@ -1,6 +1,7 @@
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { greetingMessage, greetingName } from '@/lib/greeting';
-import { clinicChatId, answerCallback, editMessage, rememberChat, sendTelegram, type TelegramResult } from '@/lib/telegram';
+import { answerCallback, editMessage, ownerChatId, rememberChat, sendTelegram, type TelegramResult } from '@/lib/telegram';
 import { freeSlotsForPostpone, moveAppointment, runStaffAction } from '@/lib/booking';
 import {
   appointmentMessage,
@@ -59,10 +60,21 @@ type TelegramUpdate = {
 /** What the doctor sees when the site did not confirm the write. */
 const NOT_RECORDED = '⚠️ التعديل متسجلش في الموقع، جرّب تاني';
 
-function authorized(request: Request): boolean {
+/**
+ * Telegram sends the secret it was registered with on every call. With no
+ * secret configured the endpoint stays shut: it can read and change bookings,
+ * so an open webhook would be an open door, not a convenience.
+ */
+type WebhookAuth = { ok: true } | { ok: false; status: number; error: string };
+
+function authorized(request: Request): WebhookAuth {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  if (!secret) return true;
-  return request.headers.get('x-telegram-bot-api-secret-token') === secret;
+  if (!secret) return { ok: false, status: 503, error: 'webhook_secret_not_configured' };
+  const provided = request.headers.get('x-telegram-bot-api-secret-token') ?? '';
+  const a = Buffer.from(provided);
+  const b = Buffer.from(secret);
+  const match = a.length === b.length && crypto.timingSafeEqual(a, b);
+  return match ? { ok: true } : { ok: false, status: 401, error: 'unauthorized' };
 }
 
 const editedOk = (result: TelegramResult): boolean => result.ok || /not modified/i.test(result.error ?? '');
@@ -339,8 +351,15 @@ async function handleCallback(update: TelegramUpdate): Promise<NextResponse> {
 
 /** Telegram calls this when someone messages the bot or taps a button. */
 export async function POST(request: Request) {
-  if (!authorized(request)) {
-    return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 });
+  const auth = authorized(request);
+  if (!auth.ok) {
+    if (auth.error === 'webhook_secret_not_configured') {
+      console.error(
+        '[telegram] TELEGRAM_WEBHOOK_SECRET is not set - refusing webhook calls. ' +
+          'Set it in the environment and re-register the webhook with the same secret_token.',
+      );
+    }
+    return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
   }
 
   let update: TelegramUpdate;
@@ -359,7 +378,7 @@ export async function POST(request: Request) {
   const telegramName = update.message?.from?.first_name ?? update.message?.chat?.title ?? null;
   const isNew = await rememberChat(chatKey, telegramName);
   const text = update.message?.text ?? '';
-  const owner = await clinicChatId();
+  const owner = ownerChatId();
 
   /* The clinic owner's own chat keeps working exactly as before. */
   if (owner && chatKey === owner) {

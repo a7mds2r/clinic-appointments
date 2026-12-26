@@ -3,16 +3,37 @@ import Script from 'next/script';
 import './globals.css';
 import PwaRegister from './pwa-register';
 
+const SITE_NAME = 'حجز مواعيد العيادة';
+const SITE_DESCRIPTION = 'احجز ميعادك في العيادة من موبايلك في أقل من دقيقة.';
+
 export const metadata: Metadata = {
-  title: 'حجز مواعيد العيادة',
-  description: 'احجز ميعادك في العيادة من موبايلك في أقل من دقيقة.',
+  metadataBase: new URL(process.env.PUBLIC_BASE_URL || 'http://localhost:3000'),
+  title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
   manifest: '/manifest.webmanifest',
   icons: {
-    icon: [{ url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    icon: [
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/favicon.ico', sizes: 'any' },
+    ],
     apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }],
   },
   applicationName: 'العيادة',
   appleWebApp: { capable: true, title: 'العيادة', statusBarStyle: 'default' },
+  openGraph: {
+    type: 'website',
+    locale: 'ar_EG',
+    siteName: SITE_NAME,
+    title: SITE_NAME,
+    description: SITE_DESCRIPTION,
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: SITE_NAME }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SITE_NAME,
+    description: SITE_DESCRIPTION,
+    images: ['/og.png'],
+  },
 };
 
 export const viewport: Viewport = {
@@ -32,7 +53,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="ar" dir="rtl">
       <body>
         <Script id="theme-boot" strategy="beforeInteractive">{THEME_BOOT}</Script>
-        {children}
+        <main>{children}</main>
         <PwaRegister />
       </body>
     </html>

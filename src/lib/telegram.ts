@@ -140,6 +140,16 @@ export async function editMessage(
   }
 }
 
+/**
+ * The owner's chat, only when it is configured on purpose.
+ * Authorization never guesses: an unset TELEGRAM_CHAT_ID means nobody is the
+ * owner, not "whoever messaged the bot first".
+ */
+export function ownerChatId(): string | null {
+  const fromEnv = process.env.TELEGRAM_CHAT_ID;
+  return fromEnv ? String(fromEnv) : null;
+}
+
 /** The one chat allowed to see and touch bookings: the configured clinic chat. */
 export async function clinicChatId(): Promise<string | null> {
   const fromEnv = process.env.TELEGRAM_CHAT_ID;

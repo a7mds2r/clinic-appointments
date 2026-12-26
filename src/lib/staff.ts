@@ -1,7 +1,7 @@
 import { hashPassword, verifyPassword } from '../../db/password.mjs';
 import { q, q1 } from './db';
 import { normalizePhone } from './phone';
-import { clinicChatId } from './telegram';
+import { clinicChatId, ownerChatId } from './telegram';
 
 export { hashPassword, verifyPassword };
 
@@ -118,7 +118,7 @@ export async function pendingRole(chatId: string | number): Promise<StaffRole | 
 }
 
 export async function panelActor(chatId: string | number): Promise<PanelActor | null> {
-  const owner = await clinicChatId();
+  const owner = ownerChatId();
   if (owner && String(chatId) === String(owner)) return { kind: 'owner', name: null };
 
   const member = await staffByChat(chatId);

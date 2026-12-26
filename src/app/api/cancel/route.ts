@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { cancelAppointment } from '@/lib/booking';
+import { isCrossSite } from '@/lib/http';
 
 export async function POST(request: Request) {
+  if (isCrossSite(request)) return new Response('Forbidden', { status: 403 });
+
   const form = await request.formData();
   const token = String(form.get('token') ?? '');
   const reason = String(form.get('reason') ?? '');

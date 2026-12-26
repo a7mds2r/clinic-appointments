@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SCHEMA_SQL_FULL } from '../db/schema.mjs';
+import { SCHEMA_SQL_PANEL } from '../db/schema.mjs';
 import { hashPassword } from '../db/password.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +49,7 @@ async function connect() {
 }
 
 const db = await connect();
-await db.exec(SCHEMA_SQL_FULL);
+await db.exec(SCHEMA_SQL_PANEL);
 
 if (reset) {
   await db.exec(`truncate table appointments, doctor_services, doctor_schedule, doctors, services, clinic_settings restart identity cascade;`);

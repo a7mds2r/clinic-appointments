@@ -1,16 +1,9 @@
 import { NextResponse } from 'next/server';
+import { cronAuthorized } from '@/lib/cron-auth';
 import { sendDaySummary, sendReminders } from '@/lib/notify';
 import { addDaysISO, isISODate, localNow } from '@/lib/tz';
 
 export const dynamic = 'force-dynamic';
-
-function authorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return true;
-  const header = request.headers.get('authorization') ?? '';
-  const url = new URL(request.url);
-  return header === `Bearer ${secret}` || url.searchParams.get('key') === secret;
-}
 
 /**
  * The evening run. One cron slot covers two jobs because the free plan allows
@@ -19,7 +12,8 @@ function authorized(request: Request): boolean {
  *   - today's end-of-day summary for the clinic
  */
 export async function GET(request: Request) {
-  if (!authorized(request)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const auth = cronAuthorized(request);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const params = new URL(request.url).searchParams;
   const today = localNow().date;

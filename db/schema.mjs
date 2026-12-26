@@ -101,6 +101,15 @@ create table if not exists telegram_chats (
 `;
 
 export const PANEL_SQL = `
+create table if not exists login_attempts (
+  id serial primary key,
+  phone text,
+  ip text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists login_attempts_created_idx on login_attempts (created_at);
+
 create table if not exists appointment_events (
   id serial primary key,
   appointment_id integer not null,

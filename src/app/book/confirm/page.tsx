@@ -1,10 +1,16 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
 import { Icon, SOLO_STEP_NAMES, Steps, TopBar } from '@/components/chrome';
 import { BOOKING_ERROR, freeSlots, type BookingError } from '@/lib/booking';
 import { doctorOffersService, getClinicShape, getDoctor, getService, getSettings } from '@/lib/data';
 import { formatDateLong, isISODate } from '@/lib/tz';
+
+export const metadata: Metadata = {
+  title: 'تأكيد الحجز',
+  robots: { index: false, follow: false },
+};
 
 export const dynamic = 'force-dynamic';
 
@@ -104,7 +110,7 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
           <div className="hint">هنبعتلك عليه تأكيد الحجز وتفاصيل الميعاد.</div>
         </div>
         <div className="field">
-          <label htmlFor="email">الإيميل <span style={{ color: 'var(--faint)', fontWeight: 500 }}>(اختياري)</span></label>
+          <label htmlFor="email">الإيميل <span style={{ color: 'var(--muted)', fontWeight: 500 }}>(اختياري)</span></label>
           <input
             className="input"
             id="email"
@@ -119,7 +125,7 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
           <div className="hint">لو كتبته، هيوصلك تذكير بالميعاد قبلها بيوم، وفيه لينك الإلغاء.</div>
         </div>
         <div className="field">
-          <label htmlFor="notes">ملاحظات <span style={{ color: 'var(--faint)', fontWeight: 500 }}>(اختياري)</span></label>
+          <label htmlFor="notes">ملاحظات <span style={{ color: 'var(--muted)', fontWeight: 500 }}>(اختياري)</span></label>
           <textarea className="input" id="notes" name="notes" maxLength={500} defaultValue={sp.notes ?? ''} placeholder="مثال: أول زيارة، أو ألم في الضرس الشمال" />
         </div>
 
@@ -128,6 +134,8 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
 
       <p className="note center" style={{ marginTop: 18 }}>
         بالحجز أنت موافق إن العيادة تتواصل معاك على الرقم ده بخصوص الميعاد.
+        {' '}
+        <Link href="/privacy" style={{ color: 'var(--brand)', fontWeight: 600 }}>سياسة الخصوصية</Link>
       </p>
       <WhatsAppFab />
     </div>

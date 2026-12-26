@@ -1,8 +1,13 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { Icon, TopBar, serviceIcon } from '@/components/chrome';
 import { getClinicShape, getServices, getSettings, getWeekHours } from '@/lib/data';
 import { formatTime, weekdayName } from '@/lib/tz';
+
+export const metadata: Metadata = {
+  alternates: { canonical: '/' },
+};
 
 export const dynamic = 'force-dynamic';
 
@@ -60,17 +65,19 @@ export default async function HomePage() {
 
       <div className="label">مواعيد العمل</div>
       <div className="card">
-        {Array.from({ length: 7 }, (_, weekday) => {
-          const row = hoursByDay.get(weekday);
-          return (
-            <div className="kv" key={weekday}>
-              <dt>{weekdayName(weekday)}</dt>
-              <dd className={row ? 'num' : ''} style={row ? undefined : { color: 'var(--faint)', fontWeight: 500 }}>
-                {row ? `من ${formatTime(Number(row.start_min))} لـ ${formatTime(Number(row.end_min))}` : 'مقفول'}
-              </dd>
-            </div>
-          );
-        })}
+        <dl className="hours">
+          {Array.from({ length: 7 }, (_, weekday) => {
+            const row = hoursByDay.get(weekday);
+            return (
+              <div className="kv" key={weekday}>
+                <dt>{weekdayName(weekday)}</dt>
+                <dd className={row ? 'num' : ''} style={row ? undefined : { color: 'var(--muted)', fontWeight: 500 }}>
+                  {row ? `من ${formatTime(Number(row.start_min))} لـ ${formatTime(Number(row.end_min))}` : 'مقفول'}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
         <p className="note" style={{ marginTop: 12 }}>
           المواعيد بتختلف من دكتور للتاني، و{openDays} أيام في الأسبوع. المواعيد الفاضية بالظبط بتظهرلك في صفحة الحجز.
         </p>
@@ -99,6 +106,12 @@ export default async function HomePage() {
       <p className="note center" style={{ marginTop: 30 }}>
         عايز تلغي ميعاد؟ افتح اللينك اللي ظهرلك وقت الحجز.
       </p>
+
+      <footer className="site-foot">
+        <span>{settings.name}</span>
+        <span aria-hidden="true">·</span>
+        <Link href="/privacy">سياسة الخصوصية</Link>
+      </footer>
       <WhatsAppFab />
     </div>
   );

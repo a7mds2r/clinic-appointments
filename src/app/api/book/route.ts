@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createAppointment } from '@/lib/booking';
+import { isCrossSite } from '@/lib/http';
 import { notifyNewBooking } from '@/lib/notify';
 import { checkBookingLimits, recordBookingAttempt } from '@/lib/limits';
 import { normalizePhone } from '@/lib/phone';
 
 export async function POST(request: Request) {
+  // A booking is a state change: another site must not post one in a visitor's name.
+  if (isCrossSite(request)) return new Response('Forbidden', { status: 403 });
+
   const form = await request.formData();
   const read = (key: string) => String(form.get(key) ?? '');
 
@@ -65,10 +69,10 @@ export async function POST(request: Request) {
   try {
     const pushed = await notifyNewBooking(result.token);
     console.log(
-      `[notify] booking=${result.token} telegram_ok=${pushed.ok} telegram_id=${pushed.messageId ?? '-'} error=${pushed.error ?? '-'}`,
+      `[notify] booking=${result.token.slice(0, 6).toUpperCase()} telegram_ok=${pushed.ok} telegram_id=${pushed.messageId ?? '-'} error=${pushed.error ?? '-'}`,
     );
   } catch (error) {
-    console.log(`[notify] booking=${result.token} telegram_throw=${(error as Error).message}`);
+    console.log(`[notify] booking=${result.token.slice(0, 6).toUpperCase()} telegram_throw=${(error as Error).message}`);
   }
 
   const done = new URL('/book/done', request.url);

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { notFound } from 'next/navigation';
 import { Icon, TopBar } from '@/components/chrome';
@@ -6,6 +7,11 @@ import { bookingRef } from '@/lib/booking';
 import { getAppointmentByToken, getSettings } from '@/lib/data';
 import { prettyPhone } from '@/lib/phone';
 import { formatDateLong, formatTime } from '@/lib/tz';
+
+export const metadata: Metadata = {
+  title: 'تم الحجز',
+  robots: { index: false, follow: false },
+};
 
 export const dynamic = 'force-dynamic';
 

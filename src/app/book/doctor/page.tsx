@@ -1,8 +1,15 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { redirect } from 'next/navigation';
 import { Icon, Steps, TopBar } from '@/components/chrome';
 import { getClinicShape, getDoctors, getService } from '@/lib/data';
+
+export const metadata: Metadata = {
+  title: 'اختار الدكتور',
+  description: 'اختار الدكتور اللي هتكشف عنده.',
+  robots: { index: false, follow: true },
+};
 
 export const dynamic = 'force-dynamic';
 
