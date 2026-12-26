@@ -253,7 +253,7 @@ npm install
 cp .env.example .env.local        # then fill in the values
 npm run dev                       # http://localhost:3000, PGlite, no database server needed
 npm run seed                      # loads clinic.config.json
-npm test                          # 108 tests against a real PGlite database
+npm test                          # 117 tests against a real PGlite database
 ```
 
 The first `npm run dev` creates `.data/pgdata` and applies the schema. `npm run seed -- --reset` wipes bookings and starts clean.
@@ -315,7 +315,7 @@ src/lib/audit.ts           the appointment_events log
 src/lib/notify.ts          booking alerts, digests, reminders
 src/lib/telegram.ts        the Telegram transport
 src/lib/limits.ts          per-phone and per-IP caps
-tests/                     108 tests, all against a real database
+tests/                     117 tests, all against a real database
 docs/screenshots/          the images used in this README
 ```
 
