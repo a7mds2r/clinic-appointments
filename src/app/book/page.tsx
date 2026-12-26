@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import WhatsAppFab from '@/components/whatsapp-fab';
 import { Icon, SOLO_STEP_NAMES, Steps, TopBar, serviceIcon } from '@/components/chrome';
-import { getClinicShape, getServices } from '@/lib/data';
+import { getClinicShape, getServices, getServicesForDoctor } from '@/lib/data';
 
 export const metadata: Metadata = {
   title: 'اختار الخدمة',
@@ -13,7 +13,11 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default async function ChooseServicePage() {
-  const [services, shape] = await Promise.all([getServices(), getClinicShape()]);
+  const shape = await getClinicShape();
+  // A solo clinic only offers what its one doctor offers, so the list cannot
+  // lead to a service that doctor does not perform.
+  const services =
+    shape.solo && shape.doctor ? await getServicesForDoctor(shape.doctor.id) : await getServices();
   const nextHref = (serviceId: number) =>
     shape.solo && shape.doctor
       ? `/book/time?service=${serviceId}&doctor=${shape.doctor.id}`

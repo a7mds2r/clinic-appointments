@@ -67,6 +67,18 @@ export async function getServices(): Promise<Service[]> {
   );
 }
 
+/** The services a single doctor actually offers (solo clinics only show those). */
+export async function getServicesForDoctor(doctorId: number): Promise<Service[]> {
+  return q<Service>(
+    `select s.id, s.name, s.note
+     from services s
+     join doctor_services ds on ds.service_id = s.id
+     where s.active and ds.doctor_id = $1
+     order by s.sort_order, s.id`,
+    [doctorId],
+  );
+}
+
 export async function getService(id: number): Promise<Service | null> {
   return q1<Service>(`select id, name, note from services where id = $1 and active`, [id]);
 }
