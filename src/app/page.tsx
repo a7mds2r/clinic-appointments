@@ -9,7 +9,11 @@ export const metadata: Metadata = {
   alternates: { canonical: '/' },
 };
 
-export const dynamic = 'force-dynamic';
+/* The home page shows the clinic's name, services and opening hours, which
+   change rarely, so it is cached for a minute instead of rendered per request.
+   Booking, time selection and the clinic dashboard stay dynamic: they read
+   live availability and must never serve a stale slot. */
+export const revalidate = 60;
 
 export default async function HomePage() {
   const [settings, hours, shape] = await Promise.all([

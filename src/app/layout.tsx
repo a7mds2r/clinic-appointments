@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
+import { preload } from 'react-dom';
 import './globals.css';
 import PwaRegister from './pwa-register';
 
@@ -49,6 +50,11 @@ export const viewport: Viewport = {
 const THEME_BOOT = `(function(){try{var s=localStorage.getItem('clinic-theme');var dark=s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.dataset.theme=dark?'dark':'light';}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // The two faces the first screen paints with: body text and the headline.
+  // Starting their download with the HTML saves a round trip after the CSS.
+  preload('/fonts/plex-400-arabic.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
+  preload('/fonts/plex-700-arabic.woff2', { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
+
   return (
     <html lang="ar" dir="rtl">
       <body>
