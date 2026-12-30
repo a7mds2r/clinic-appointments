@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { hashPassword, verifyPassword } from '../../db/password.mjs';
 import { q, q1 } from './db';
 import { normalizePhone } from './phone';
@@ -14,6 +15,18 @@ export type Staff = {
   doctor_id: number | null;
 };
 
+/**
+ * A hash of a value nobody knows, made once per process. A login for a phone
+ * that is not in the table has to cost the same as a wrong password: without
+ * this the no-row path skips scrypt and answers in about a millisecond, which
+ * turns the login form into a way to find out which staff numbers exist.
+ */
+let dummyHash: string | null = null;
+function unknownStaffHash(): string {
+  if (!dummyHash) dummyHash = hashPassword(crypto.randomBytes(32).toString('hex'));
+  return dummyHash;
+}
+
 /** Finds an active staff member by phone and checks the password. */
 export async function authenticate(rawPhone: string, password: string): Promise<Staff | null> {
   const phone = normalizePhone(rawPhone);
@@ -23,8 +36,10 @@ export async function authenticate(rawPhone: string, password: string): Promise<
      from staff where phone = $1 and active`,
     [phone],
   );
-  if (!row) return null;
-  if (!verifyPassword(password, row.password_hash)) return null;
+  // Verify before deciding, so a missing number and a wrong password take the
+  // same time and answer the same way.
+  const ok = verifyPassword(password, row?.password_hash ?? unknownStaffHash());
+  if (!row || !ok) return null;
   return { id: Number(row.id), name: row.name, phone: row.phone, role: row.role, doctor_id: row.doctor_id };
 }
 
