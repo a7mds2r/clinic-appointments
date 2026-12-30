@@ -1,4 +1,5 @@
 import { escapeHtml, type InlineButton } from './telegram';
+import { bookingRef } from './ref';
 import { whatsappNumber } from './phone';
 import { formatClockISO, formatDateLong, formatDateShort, formatTime } from './tz';
 import type { Appointment, AppointmentStatus } from './data';
@@ -57,9 +58,7 @@ export function statusTag(status: AppointmentStatus): string {
 }
 
 /** The short reference the clinic quotes on the phone. */
-export function bookingRef(token: string): string {
-  return String(token ?? '').slice(0, 6).toUpperCase();
-}
+export { bookingRef };
 
 export type MessageOptions = {
   event?: PanelEvent;

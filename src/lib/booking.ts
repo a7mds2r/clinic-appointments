@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { q, q1, withTx } from './db';
+import { bookingRef } from './ref';
 import { auditIn } from './audit';
 import type { Actor, SlotChoice } from './panel';
 import type { Appointment } from './data';
@@ -69,9 +70,8 @@ export function newToken(): string {
   return crypto.randomBytes(9).toString('base64url');
 }
 
-export function bookingRef(token: string): string {
-  return token.slice(0, 6).toUpperCase();
-}
+// The clinic-facing reference lives in ./ref: it must not be a slice of the token.
+export { bookingRef };
 
 export async function createAppointment(input: BookingInput): Promise<BookingResult> {
   const name = (input.name ?? '').trim().replace(/\s+/g, ' ');

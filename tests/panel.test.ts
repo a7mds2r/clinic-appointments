@@ -121,7 +121,10 @@ describe('رسالة الإشعار', () => {
   it('الموبايل ورقم الحجز بين <code> عشان يتنسخوا بلمسة', () => {
     const text = newBookingMessage(appt);
     expect(text).toContain('<code>01098765432</code>');
-    expect(text).toContain('<code>ABCDEF</code>');
+    // The reference is a hash of the token, not a slice of it: a reference gets
+    // read out loud and forwarded, the token is the patient's key to the page.
+    expect(text).toContain('<code>2K7DNY</code>');
+    expect(text).not.toContain(`<code>${appt.token.slice(0, 6).toUpperCase()}</code>`);
   });
 
   it('ملاحظة المريض بتظهر في blockquote، ولو مفيش ملاحظة الجزء ده بيختفي', () => {

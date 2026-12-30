@@ -169,7 +169,9 @@ describe('telegram', () => {
     expect(text).toContain('01012345678');
     expect(text).toContain('كشف أسنان');
     expect(text).toContain('د. سارة');
-    expect(text).toContain('ABCDEF');
+    expect(text).toContain('2K7DNY');
+    // Never the first six characters of the token itself.
+    expect(text).not.toContain('ABCDEF');
   });
 
   it('لو مفيش توكن مبيضربش، بيرجع skipped', async () => {
