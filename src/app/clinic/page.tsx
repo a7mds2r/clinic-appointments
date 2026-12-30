@@ -5,6 +5,7 @@ import { Icon, StatusPill } from '@/components/chrome';
 import { requireStaff } from '@/lib/auth-server';
 import { STATUS_LABEL, getClinicShape, getDayAppointments, getDayStats, getSettings, type Appointment } from '@/lib/data';
 import { isMobile, prettyPhone, whatsappNumber } from '@/lib/phone';
+import { bookingRef } from '@/lib/ref';
 import { addDaysISO, formatDateLong, formatTime, isISODate, localNow } from '@/lib/tz';
 
 export const metadata: Metadata = {
@@ -61,7 +62,7 @@ function AppointmentRow({ appointment, clinicName, solo = false }: { appointment
         <div className="appt-meta">
           {appointment.service_name} ·{solo ? ' ' : ` ${appointment.doctor_name} · `}{' '}
           <a href={`tel:${appointment.patient_phone}`} className="mono">{prettyPhone(appointment.patient_phone)}</a>
-          {' '}· <span className="mono">{appointment.token.slice(0, 6).toUpperCase()}</span>
+          {' '}· <span className="mono">{bookingRef(appointment.token)}</span>
           {appointment.notes ? <> · {appointment.notes}</> : null}
           {appointment.status === 'cancelled' && appointment.cancel_reason ? <> · سبب الإلغاء: {appointment.cancel_reason}</> : null}
         </div>

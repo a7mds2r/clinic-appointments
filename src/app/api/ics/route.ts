@@ -1,4 +1,5 @@
 import { getAppointmentByToken, getSettings } from '@/lib/data';
+import { bookingRef } from '@/lib/ref';
 
 /** Local wall clock in the clinic zone, as an iCalendar local date-time. */
 function stamp(dateISO: string, minutes: number): string {
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
   // DTSTAMP is UTC by definition: no local wall clock, no made-up Z.
   const nowStamp = `${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`;
   const summary = `ميعاد في ${settings.name} - ${appointment.service_name}`;
-  const description = `${appointment.doctor_name} - رقم الحجز ${appointment.token.slice(0, 6).toUpperCase()}`;
+  const description = `${appointment.doctor_name} - رقم الحجز ${bookingRef(appointment.token)}`;
 
   const lines = [
     'BEGIN:VCALENDAR',
@@ -75,7 +76,7 @@ export async function GET(request: Request) {
   return new Response(ics, {
     headers: {
       'content-type': 'text/calendar; charset=utf-8',
-      'content-disposition': `attachment; filename="appointment-${appointment.token.slice(0, 6)}.ics"`,
+      'content-disposition': `attachment; filename="appointment-${bookingRef(appointment.token)}.ics"`,
     },
   });
 }
