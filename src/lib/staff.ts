@@ -61,6 +61,20 @@ export type PanelActor =
 /** The clinic is small on purpose: five people on the bot, no more. */
 export const MAX_STAFF = 5;
 
+/**
+ * True only when the contact card Telegram delivered is the sender's own
+ * account. Telegram lets a user share any card from their address book, not
+ * only their own number, so a phone number on its own proves nothing: without
+ * this check, knowing a staff member's number is enough to be linked as them.
+ */
+export function isOwnContact(
+  contact: { user_id?: number | string } | undefined,
+  fromId: number | string | undefined,
+): boolean {
+  if (!contact || fromId === undefined || contact.user_id === undefined) return false;
+  return String(contact.user_id) === String(fromId);
+}
+
 export async function staffByPhone(phone: string): Promise<StaffMember | null> {
   const normalized = normalizePhone(phone);
   if (!normalized) return null;

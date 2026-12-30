@@ -72,6 +72,13 @@ export function strangerRefusal(): string {
   ].join('\n');
 }
 
+export function ownContactRefusal(): string {
+  return [
+    'مينفعش تبعت رقم حد تاني. لازم تبعت رقمك انت من الزرار اللي تحت.',
+    'اضغط "📱 ابعت رقمي" تاني، وابعت الرقم من نفس الحساب ده.',
+  ].join('\n');
+}
+
 export function staffHelp(role: StaffRole, name: string): string {
   return role === 'doctor'
     ? `أهلاً يا ${name} — مواعيدك بتوصلك هنا أول ما تتحجز. الأزرار تحت كل إشعار هي كل اللي محتاجه.`

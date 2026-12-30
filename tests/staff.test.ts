@@ -12,6 +12,7 @@ const {
   canActOn,
   clinicChats,
   doctorChat,
+  isOwnContact,
   linkChat,
   panelActor,
   setPendingRole,
@@ -126,6 +127,25 @@ describe('رسائل الدخول', () => {
   it('أزرار الدور فيها خيارين بس', () => {
     const buttons = roleButtons();
     expect(buttons.flat().map((button) => button.callback_data)).toEqual(['role:doctor', 'role:staff']);
+  });
+});
+
+describe('التحقق من إن الرقم بتاع اللي باعته', () => {
+  it('بيقبل الكونتاكت اللي بتليجرام بيقول إنه بتاع صاحبه', () => {
+    expect(isOwnContact({ user_id: 555 }, 555)).toBe(true);
+    expect(isOwnContact({ user_id: '555' }, '555')).toBe(true);
+  });
+
+  it('بيرفض كونتاكت حد تاني حتى لو رقمه في قائمة الفريق', () => {
+    // The attacker shares a card from their address book: Telegram reports the
+    // other person's id, not the sender's.
+    expect(isOwnContact({ user_id: 111 }, 999)).toBe(false);
+  });
+
+  it('بيرفض كونتاكت من غير user_id، أو من غير مرسل', () => {
+    expect(isOwnContact({}, 999)).toBe(false);
+    expect(isOwnContact({ user_id: 555 }, undefined)).toBe(false);
+    expect(isOwnContact(undefined, 999)).toBe(false);
   });
 });
 

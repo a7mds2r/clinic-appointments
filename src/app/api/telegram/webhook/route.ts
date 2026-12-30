@@ -15,6 +15,7 @@ import { getAppointmentById, getSettings, STATUS_LABEL, type Appointment } from 
 import { formatDateLong, formatTime } from '@/lib/tz';
 import {
   canActOn,
+  isOwnContact,
   linkChat,
   panelActor,
   pendingRole,
@@ -28,6 +29,7 @@ import {
 import {
   ROLE_QUESTION,
   contactKeyboard,
+  ownContactRefusal,
   phonePrompt,
   removeKeyboard,
   roleButtons,
@@ -405,6 +407,24 @@ export async function POST(request: Request) {
   /* The verification step: their own phone number, matched against the staff table. */
   const contact = update.message?.contact;
   if (contact?.phone_number) {
+    // Telegram lets a user share any card from their address book, not only
+    // their own number, so the phone alone proves nothing: anyone who knows a
+    // staff member's number could share it and be linked as that person.
+    // Only a contact Telegram reports as the sender's own account may link a
+    // chat to a staff row. This is the only path that calls linkChat().
+    const fromId = update.message?.from?.id;
+    if (!isOwnContact(contact, fromId)) {
+      const sent = await sendTelegram(ownContactRefusal(), chatKey, undefined, contactKeyboard());
+      return NextResponse.json({
+        ok: true,
+        staff: false,
+        refused: true,
+        reason: 'not_own_contact',
+        delivered: deliveredOk(sent),
+        deliveryError: sent.error ?? null,
+      });
+    }
+
     const found = await staffByPhone(contact.phone_number);
     if (!found) {
       const sent = await sendTelegram(strangerRefusal(), chatKey, undefined, removeKeyboard());
