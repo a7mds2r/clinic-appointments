@@ -1,0 +1,53 @@
+name: keep-warm
+
+# Neon's free plan suspends the database after five minutes without a query, and
+# the first request after that pays a cold start (measured: 2.7s on the booking
+# page against 0.2s warm). Neon's docs say a job that runs more often than that
+# five-minute window keeps the compute active; nothing shorter is available on
+# the free plan, and a five-minute cron on GitHub is not reliable enough on its
+# own because scheduled runs can be delayed by several minutes.
+#
+# So each run is one job that holds the cadence itself: it pings every four
+# minutes for the length of a clinic window. Two windows cover the hours the
+# clinic is open - Saturday noon and the Sunday-to-Thursday evening clinic -
+# which is 35 hours a week, about 152 hours a month, roughly 38 CU-hours of
+# Neon's 100 CU-hours free allowance at the 0.25 CU minimum.
+#
+# A job that runs through the night would be 730 hours a month, about 182
+# CU-hours, which is over the allowance and would suspend the project until the
+# next billing period. Hence the windows rather than 24/7.
+#
+# GitHub turns scheduled workflows off after 60 days without repository
+# activity, so this needs a commit now and then to keep running.
+
+on:
+  schedule:
+    - cron: '0 9 * * 6'    # Saturday 11:00 Cairo, five hours (clinic 12:00-15:00)
+    - cron: '0 14 * * 0-4' # Sunday-Thursday 16:00 Cairo, six hours (clinic 17:00-21:00)
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Ping the booking page every four minutes
+        env:
+          URL: https://clinicappointments.vercel.app/book
+          WINDOW_SECONDS: ${{ github.event.schedule == '0 9 * * 6' && 18000 || 21600 }}
+        run: |
+          set -u
+          end=$(( $(date +%s) + WINDOW_SECONDS ))
+          echo "warming $URL for ${WINDOW_SECONDS}s"
+          while [ "$(date +%s)" -lt "$end" ]; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$URL" || echo 000)
+            echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $code"
+            if [ "$code" != "200" ]; then
+              sleep 20
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$URL" || echo 000)
+              echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) retry $code"
+            fi
+            sleep 240
+          done
