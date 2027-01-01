@@ -1,3 +1,9 @@
+// Supabase publishes every table in the public schema over its REST API, so a table
+// without row level security is readable and writable by anyone holding the anon key.
+// Every table this file creates therefore gets row level security right after it,
+// and there are no policies, which is default deny: the app connects as the owning
+// role, which bypasses RLS, and no browser or anon client can reach these tables.
+
 export const SCHEMA_SQL = `
 create table if not exists clinic_settings (
   id integer primary key default 1,
@@ -11,6 +17,8 @@ create table if not exists clinic_settings (
   constraint clinic_settings_single check (id = 1)
 );
 
+alter table clinic_settings enable row level security;
+
 create table if not exists doctors (
   id serial primary key,
   name text not null,
@@ -18,6 +26,8 @@ create table if not exists doctors (
   active boolean not null default true,
   sort_order integer not null default 0
 );
+
+alter table doctors enable row level security;
 
 create table if not exists services (
   id serial primary key,
@@ -27,11 +37,15 @@ create table if not exists services (
   sort_order integer not null default 0
 );
 
+alter table services enable row level security;
+
 create table if not exists doctor_services (
   doctor_id integer not null references doctors(id) on delete cascade,
   service_id integer not null references services(id) on delete cascade,
   primary key (doctor_id, service_id)
 );
+
+alter table doctor_services enable row level security;
 
 create table if not exists doctor_schedule (
   id serial primary key,
@@ -40,6 +54,8 @@ create table if not exists doctor_schedule (
   start_min integer not null check (start_min >= 0 and start_min < 1440),
   end_min integer not null check (end_min > start_min and end_min <= 1440)
 );
+
+alter table doctor_schedule enable row level security;
 
 create table if not exists appointments (
   id serial primary key,
@@ -59,6 +75,8 @@ create table if not exists appointments (
   constraint appointments_status_check
     check (status in ('booked', 'confirmed', 'cancelled', 'completed', 'no_show'))
 );
+
+alter table appointments enable row level security;
 
 create unique index if not exists appointments_slot_uidx
   on appointments (doctor_id, appt_date, start_min)
@@ -80,6 +98,8 @@ create table if not exists staff (
   constraint staff_role_check check (role in ('staff', 'doctor'))
 );
 
+alter table staff enable row level security;
+
 alter table doctors add column if not exists email text;
 alter table appointments add column if not exists patient_email text;
 alter table appointments add column if not exists reminder_sent_at timestamptz;
@@ -92,12 +112,16 @@ create table if not exists booking_attempts (
   created_at timestamptz not null default now()
 );
 
+alter table booking_attempts enable row level security;
+
 create table if not exists telegram_chats (
   chat_id text primary key,
   name text,
   created_at timestamptz not null default now(),
   last_seen_at timestamptz not null default now()
 );
+
+alter table telegram_chats enable row level security;
 `;
 
 export const PANEL_SQL = `
@@ -107,6 +131,8 @@ create table if not exists login_attempts (
   ip text,
   created_at timestamptz not null default now()
 );
+
+alter table login_attempts enable row level security;
 
 create index if not exists login_attempts_created_idx on login_attempts (created_at);
 
@@ -127,6 +153,8 @@ create table if not exists appointment_events (
   actor_name text,
   created_at timestamptz not null default now()
 );
+
+alter table appointment_events enable row level security;
 
 create index if not exists appointment_events_appt_idx
   on appointment_events (appointment_id, created_at desc);
