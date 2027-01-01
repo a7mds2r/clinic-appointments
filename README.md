@@ -97,12 +97,12 @@ This project replaces the notebook with a single source of truth, and puts the c
 | Layer | Choice | Why |
 |---|---|---|
 | Framework | Next.js 16 (App Router, React 19, TypeScript) | Server components let the booking pages read the database directly, with no client data layer |
-| Database | PostgreSQL — Supabase in production, PGlite locally | Real Postgres semantics (partial unique indexes, transactions) in both places |
+| Database | PostgreSQL — Neon in production, PGlite locally | Real Postgres semantics (partial unique indexes, transactions) in both places |
 | Data access | `pg` with hand-written SQL | No ORM: the queries that matter here are the constraints and the transactions |
 | Styling | Plain CSS with custom properties, self-hosted IBM Plex Sans Arabic | RTL by default, light and dark palettes from the same tokens, no build step for styles |
 | Auth | Signed session cookie (HMAC) over the `staff` table | The clinic screen needs a login, nothing more |
 | Tests | Vitest against a real PGlite database | The booking rules are database rules; testing them against a mock would prove nothing |
-| Hosting | Vercel (Hobby) + Supabase | Free tiers, two cron jobs per day |
+| Hosting | Vercel (Hobby) + Neon | Free tiers, two cron jobs per day |
 
 ## Data model
 
@@ -128,7 +128,7 @@ The schema lives in `db/schema.mjs` and is applied idempotently on every connect
 
 Two details worth knowing:
 
-- **`appointments.token`** is the patient's private key to their own booking (`/a/<token>`). It is random, not sequential, and the booking reference shown to the clinic is just its first six characters, uppercased.
+- **`appointments.token`** is the patient's private key to their own booking (`/a/<token>`). It is random, not sequential. The booking reference the clinic sees is a short hash of the token (`bookingRef()` in `src/lib/ref.ts`), so a reference that gets read out loud or forwarded says nothing about the token itself.
 - **`appointment_events`** is written inside the same transaction as the change it describes. A change that is not logged does not commit.
 
 ## How booking works
@@ -230,7 +230,7 @@ Both accept `?date=YYYY-MM-DD` and a `Bearer` token for manual runs.
 
 | Name | Required | What it is |
 |---|---|---|
-| `DATABASE_URL` | production | Postgres connection string. Omit locally to use PGlite |
+| `DATABASE_URL` | production | Neon Postgres connection string, the pooled one. Omit locally to use PGlite |
 | `PGLITE_DIR` | no | Where local PGlite data lives (default `.data/pgdata`) |
 | `SESSION_SECRET` | yes | HMAC key for the clinic login cookie |
 | `CRON_SECRET` | yes | Bearer token the cron routes require |
@@ -277,12 +277,13 @@ Everything a clinic would want to change lives in `clinic.config.json`: name, ph
 
 ## Deploying
 
-1. Create a Supabase project and copy the connection string (the pooler URL works).
+1. Create a project on [neon.tech](https://neon.tech) (free tier is enough) and open **Connect**. Copy the **pooled** connection string: the host contains `-pooler`, and the string looks like `postgresql://…@ep-…-pooler.…neon.tech/neondb?sslmode=require`. The pooled endpoint matters on Vercel, where every serverless instance opens its own connections.
 2. Import the repository into Vercel, framework preset **Next.js**.
-3. Set the environment variables above for the Production environment.
-4. Deploy, then run the seed once against the production database:
+3. Set the environment variables above for the Production environment. `DATABASE_URL` takes that Neon string; set it for Preview too if you want preview deployments to work.
+4. Deploy. The schema needs no separate step: `src/lib/db.ts` applies `db/schema.mjs` on every cold start, so a new, empty Neon database is created the first time a page is opened.
+5. Load the clinic data once, from your machine:
    ```bash
-   DATABASE_URL='postgres://…' npm run seed
+   DATABASE_URL='postgresql://…' npm run seed
    ```
 5. Register the Telegram webhook:
    ```bash

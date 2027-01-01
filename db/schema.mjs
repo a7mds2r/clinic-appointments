@@ -1,8 +1,9 @@
-// Supabase publishes every table in the public schema over its REST API, so a table
-// without row level security is readable and writable by anyone holding the anon key.
-// Every table this file creates therefore gets row level security right after it,
-// and there are no policies, which is default deny: the app connects as the owning
-// role, which bypasses RLS, and no browser or anon client can reach these tables.
+// Every table this file creates gets row level security right after it, and there are
+// no policies, which is default deny for any role that is not the owner: the app
+// connects as the owning role, which bypasses RLS, so nothing changes for it. Neon,
+// the production database, does not serve the public schema over a REST API the way a
+// hosted PostgREST does, so this is defence in depth: if a second role or a public data
+// API is ever pointed at this database, it still reads and writes nothing.
 
 export const SCHEMA_SQL = `
 create table if not exists clinic_settings (

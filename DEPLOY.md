@@ -2,11 +2,12 @@
 
 المشروع محتاج مكان يشغّل Next.js، وقاعدة Postgres. الاتنين ليهم خطة مجانية. النسخة الإنجليزية الكاملة في `README.md`.
 
-## ١. قاعدة البيانات — Supabase
+## ١. قاعدة البيانات — Neon
 
-1. حساب على [supabase.com](https://supabase.com) → New project (منطقة Frankfurt أو Ireland).
-2. Project Settings → Database → Connection string → **URI**، وبدّل `[YOUR-PASSWORD]` بباسورد الداتابيز.
+1. حساب على [neon.tech](https://neon.tech) → New project (اختار أقرب منطقة، مثلاً Frankfurt أو Ireland).
+2. من **Connect** اختار **Pooled connection**، وانسخ اللينك: العنوان فيه `-pooler`، وشكله `postgresql://…@ep-…-pooler.…neon.tech/neondb?sslmode=require`.
 3. اللينك ده هو `DATABASE_URL`. خليه في مكان آمن، مش في الريبو.
+4. السكيما مش محتاجة خطوة: التطبيق بيشغّل `db/schema.mjs` مع أول request، فقاعدة جديدة بتتعمل لوحدها.
 
 ## ٢. الموقع — Vercel
 
