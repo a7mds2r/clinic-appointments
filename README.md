@@ -292,6 +292,7 @@ Everything a clinic would want to change lives in `clinic.config.json`: name, ph
      -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
    ```
 6. The two crons are declared in `vercel.json` and start running on the next deployment.
+7. `.github/workflows/keep-warm.yml` pings the booking page every four minutes through the clinic's opening hours. Neon's free plan suspends the database after five minutes idle, and the first request after that is slow (2.7s measured against 0.2s warm); the workflow keeps it awake for about 38 CU-hours a month out of the 100 the free plan allows.
 
 A Vercel Hobby account allows two cron jobs, which is why the evening work (reminders plus summary) is one endpoint instead of two.
 

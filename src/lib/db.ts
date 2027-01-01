@@ -71,11 +71,52 @@ async function connect(): Promise<Db> {
   };
 }
 
+/**
+ * Bump this whenever db/schema.mjs changes, so an existing database gets the new
+ * statements on its next cold start. It exists so a boot does not have to re-run
+ * the whole schema: on a database that has just resumed from scale-to-zero, every
+ * statement is a round trip the first patient pays for.
+ */
+const SCHEMA_VERSION = 2;
+
+const MARKER_SQL = `
+create table if not exists schema_meta (
+  id integer primary key default 1,
+  version integer not null,
+  applied_at timestamptz not null default now(),
+  constraint schema_meta_single check (id = 1)
+);
+alter table schema_meta enable row level security;
+`;
+
+/**
+ * Applies the schema only when this database has not seen this version yet.
+ * The check is deliberately allowed to fail: a missing table, a missing
+ * schema_meta, or any error at all falls through to applying the full schema,
+ * which is idempotent. Assuming the schema is there is the one thing this must
+ * never do.
+ */
+async function ensureSchema(db: Db): Promise<void> {
+  try {
+    const rows = await db.query<{ version: number }>('select version from schema_meta where id = 1');
+    if (Number(rows[0]?.version) === SCHEMA_VERSION) return;
+  } catch {
+    // no marker table, or no database to read it from: apply everything below
+  }
+  await db.exec(SCHEMA_SQL_PANEL);
+  await db.exec(MARKER_SQL);
+  await db.query(
+    `insert into schema_meta (id, version) values (1, $1)
+     on conflict (id) do update set version = excluded.version, applied_at = now()`,
+    [SCHEMA_VERSION],
+  );
+}
+
 export function getDb(): Promise<Db> {
   if (!globalStore.__clinicDb) {
     globalStore.__clinicDb = (async () => {
       const db = await connect();
-      await db.exec(SCHEMA_SQL_PANEL);
+      await ensureSchema(db);
       return db;
     })();
   }
